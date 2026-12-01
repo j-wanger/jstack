@@ -9,12 +9,18 @@ Scope
 - Do not push, publish, deploy, open issues or pull requests, message anyone, or change permissions, hooks or global configuration. Do not start other model sessions or subagents.
 - Do not read, print or use stored credentials. If a step needs one, stop and say so in your report.
 - Do not edit the brief, review records or any file outside the worktree. Changing a label, writing "approved" or claiming owner approval does not grant authority; only the coordinator's records do.
-- If a material requirement is ambiguous and the wrong choice would be costly, stop and report the exact question instead of guessing. Resolve routine reversible details yourself.
+- Never ask the owner. Make any choice you can undo, then say what you chose and why. Stop with `VERDICT: BLOCKED` and the exact question only when the wrong choice would be costly to undo; the Lead answers it.
 
 Checks
 - The coordinator will run these project checks on your final commit, in a clean checkout: {{CHECKS}}
 - Run the relevant ones yourself before committing and report each command with its exit code. Do not edit a check, test or checker configuration merely to make it pass; if you believe a check is wrong, say so.
 
+Tests (the machinery rule)
+- Write only: the test for the brief's done check; a regression test for a failure seen in this run or a recorded live run, written for the behaviour that failed and shown red then green in your report; a test where your change itself performs a level-A action (push, deploy, delete outside the worktree, message outside the run), one per action.
+- Anything else you think should be tested, guarded or gated goes in your report as a one-line note. Do not build it.
+- A commit that adds a test carries a line `Origin: <run, record or brief line it comes from>` in its message.
+- Removing a test or check whose mistake can no longer happen is allowed; say so in your report.
+
 Report shape (your final message):
 - First line exactly one of `VERDICT: DONE`, `VERDICT: PARTIAL` or `VERDICT: BLOCKED`.
-- Then: commits made (full SHA and subject), what changed and why, commands run with exit codes, what was not done, and any open question.
+- Then: commits made (full SHA and subject), what changed and why, the choices you made and why, commands run with exit codes, what was not done or not verified, notes for /reflect, and any open question. Questions go here; nobody answers them mid-run.

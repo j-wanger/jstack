@@ -1,0 +1,49 @@
+# Feature
+
+The Lead owns the design calls during the run. The Front owns the goal line and the data shape in the brief. Adds behaviour. A fix to existing behaviour is Bug fix; a structure change with no new behaviour is Refactor.
+
+Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Tan). Dropped: the fan-out throughput checkpoint (one lane per task), the root's own diff review (the reviewer does that), arena by default, and every gate, sign-off or review round above the brief.
+
+## Front steps
+
+1. Restate the goal in one line with its done check, quoting the owner's words. **Wait for the owner's OK on that line.** A wrong goal wastes the whole run.
+2. Trace the affected subsystem: read the entry points and the state the change touches. Read; do not plan in the brief what the builder can discover.
+3. Name the data shape before any code: the types or records, and one owner for each piece of state. Prefer a state machine to scattered booleans, a table to branching, a typed model to repeated shape assumptions.
+4. Fill the template below. Declare the done check as a `--check` along with the project's suite.
+
+## Brief template
+
+```
+# <goal, one line>
+
+## Owner's words
+<verbatim>
+
+## Done check
+- <command or real-surface run that proves the goal> (declared as a check)
+
+## Data shape
+- <types / records; one owner per piece of state>
+
+## Scope
+- Paths: <paths the change may touch>
+- Not in scope: <what must not change>
+
+## Trade-offs the owner stated
+- <only the owner's words; none if none>
+
+## Decisions this relies on
+- <path:line> — <one line>
+```
+
+## Builder steps
+
+1. Build the data shape first, then the behaviour on top of it.
+2. Work in small units that each end in a check you run. Commit each unit.
+3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so.
+4. Tests: the done-check test, plus regression tests only for failures you hit in this run (the machinery rule in your preamble).
+5. Report what you built, the choices you made and why, and what you did not verify.
+
+## Defaults
+
+Builds 4, reviews 3. The owner's request overrides.

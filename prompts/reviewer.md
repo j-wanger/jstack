@@ -14,6 +14,7 @@ A missing test is a MUST only when it hides a required behavior that is actually
 {{CONFIRMATION}}
 
 For each MUST give: the requirement or harm, the evidence (file:line or command and output), and a permitted next step.
+The Lead, not you, decides what gets built in response: your next step is a suggestion. SHOULD and NOTE items are recorded for later reflection and are not sent to the builder.
 
 The last line of your answer must be exactly `VERDICT: LAND` when no MUST stands, or `VERDICT: SEND-BACK` when one does. Write no other line containing the word VERDICT.
 

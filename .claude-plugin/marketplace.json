@@ -1,0 +1,7 @@
+{
+  "name": "jstack-local",
+  "owner": { "name": "Jake Wang" },
+  "plugins": [
+    { "name": "jstack", "source": "./", "description": "jstack build process (local)" }
+  ]
+}

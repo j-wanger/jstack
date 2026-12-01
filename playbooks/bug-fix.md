@@ -1,0 +1,47 @@
+# Bug fix
+
+The Lead owns what ships in response to findings. Every shipped line traces to runtime evidence. A belt-and-suspenders guard that "might help" is a hypothesis, not a fix, and it does not ship.
+
+Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Tan), with nana-pi's base-reproduction rule. Dropped: delegation steps (drive launches the builder), the PR step.
+
+## Front steps
+
+1. Restate the bug and its done check in one line, quoting the owner's words. Echo it and go on; do not wait.
+2. Write the done check as a command that fails while the bug is present: the repro.
+3. Fill the template, `jstack start ... --playbook bug-fix --check "<repro>" --check "<suite>"`.
+4. Before driving, while the tip still equals the base, run `jstack check <task>`. The repro must fail, and for the bug's reason: read the log, because a missing file or command also fails. If it passes, the bug does not reproduce on the current base: report that and build nothing.
+
+## Brief template
+
+```
+# Fix: <symptom, one line>
+
+## Owner's words
+<verbatim>
+
+## Repro (done check)
+- `<command>` fails on base <rev> with: <observed output>; passes when fixed.
+
+## What is known
+- <where it shows, when it started, related records>
+
+## Scope
+- Paths: <where the fix may land>
+- Not in scope: <what must not change>
+
+## Decisions this relies on
+- <path:line> — <one line>
+```
+
+## Builder steps
+
+1. Reproduce first. Run the repro and show its failing output in your report. If it does not fail, stop with `VERDICT: BLOCKED`.
+2. Find the cause by elimination. List candidate hypotheses and get runtime evidence that rules each out (logs, instrumentation, a narrower repro) until one survives. Don't guess. Trace the symptom back to the first place the system went wrong and fix it there.
+3. Ship the smallest change the evidence justifies. When evidence refutes a hypothesis, revert what it motivated.
+4. Commit the failing repro test before the fix, so history shows it red then green. Its commit carries `Origin:` naming the bug.
+5. Verify on the same surface as the repro. Unit tests show branch behaviour, not bug absence.
+6. Report: what was broken, root cause, fix, the failing-then-passing repro output verbatim.
+
+## Defaults
+
+Builds 3, reviews 3. The owner's request overrides.
