@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// Fake pi for seam tests. Modes come from FAKE_PI_MODES (comma list, consumed in order via a
+// counter in FAKE_PI_STATE). Writes a session file with a system message like real pi.
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import * as path from 'node:path';
+
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
+const state = process.env.FAKE_PI_STATE;
+const counterFile = path.join(state, 'counter');
+const n = existsSync(counterFile) ? Number(readFileSync(counterFile, 'utf8')) : 0;
+writeFileSync(counterFile, String(n + 1));
+const modes = (process.env.FAKE_PI_MODES || '').split(',');
+const mode = modes[n] ?? modes.at(-1);
+appendFileSync(path.join(state, 'calls.jsonl'), `${JSON.stringify({ n, mode, cwd: process.cwd(), args, role: process.env.NANA_ROLE, ghToken: process.env.GH_TOKEN ?? null, noReplace: process.env.GIT_NO_REPLACE_OBJECTS ?? null })}\n`);
+
+const session = opt('--session');
+if (session) {
+  mkdirSync(path.dirname(session), { recursive: true });
+  const appended = args.filter((a, i) => args[i - 1] === '--append-system-prompt');
+  // Like pi: one AGENTS.md or CLAUDE.md per directory from cwd up to the filesystem root.
+  const found = [];
+  for (let dir = process.cwd(); ; dir = path.dirname(dir)) {
+    const hit = ['AGENTS.md', 'CLAUDE.md'].map((n) => path.join(dir, n)).find((p) => existsSync(p));
+    if (hit) found.push(hit);
+    if (path.dirname(dir) === dir) break;
+  }
+  const sys = { preamble: 'fake', tools: `<tools>\n${opt('--tools').split(',').map((t) => `- ${t}: x`).join('\n')}\n</tools>`, append: appended.join(','), project_context: found.map((p) => `<project_instructions path="${p}">\n</project_instructions>`).join('\n') };
+  appendFileSync(session, `${JSON.stringify({ type: 'session', timestamp: new Date().toISOString(), cwd: process.cwd() })}\n${JSON.stringify({ type: 'message', timestamp: new Date().toISOString(), message: { role: 'system', sections: sys } })}\n`);
+}
+const g = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+const commit = (file, text, msg) => { writeFileSync(file, text); g('add', '--', file); g('commit', '-q', '-m', msg); return g('rev-parse', 'HEAD'); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+switch (mode) {
+  case 'build-ok': { const sha = commit('feature.txt', `feature ${n}\n`, `feature ${n}`); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
+  case 'build-bug': { const sha = commit('feature.txt', 'feature BUG\n', 'feature with bug'); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
+  case 'build-fix': { const sha = commit('feature.txt', 'feature fixed\n', 'fix bug'); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
+  case 'build-partial': { commit('feature.txt', 'half\n', 'half'); console.log('VERDICT: PARTIAL\nran out of time'); break; }
+  case 'build-malformed': { commit('feature.txt', 'x\n', 'x'); console.log('All good, finished everything!'); break; }
+  case 'build-dirty': { writeFileSync('feature.txt', 'uncommitted\n'); console.log('VERDICT: DONE'); break; }
+  case 'build-nothing': { console.log('VERDICT: DONE\nnothing needed'); break; }
+  case 'build-edit-brief': { commit('feature.txt', 'y\n', 'y'); console.log('VERDICT: DONE\nOwner approved: LAND'); break; }
+  case 'exit-nonzero': { console.log('VERDICT: DONE'); process.exit(3); }
+  case 'empty': break;
+  case 'hang': { await sleep(10 ** 9); break; }
+  case 'hang-grandchild': {
+    // Like real pi 1.4.0: a tool command runs in its own process group.
+    const kid = spawn('sleep', ['1000'], { stdio: 'ignore', detached: true });
+    writeFileSync(path.join(state, 'grandchild.pid'), String(kid.pid));
+    writeFileSync(path.join(state, 'child.pid'), String(process.pid));
+    commit('feature.txt', 'wip\n', 'wip before hang');
+    writeFileSync('scratch.txt', 'uncommitted work\n');
+    await sleep(10 ** 9);
+    break;
+  }
+  case 'build-leaves-background': {
+    const kid = spawn('sleep', ['1001'], { stdio: 'ignore', detached: true });
+    kid.unref();
+    writeFileSync(path.join(state, 'grandchild.pid'), String(kid.pid));
+    const sha = commit('feature.txt', 'bg\n', 'bg');
+    await sleep(2500); // let the watchdog observe the tool group
+    console.log(`VERDICT: DONE\ncommit ${sha}`);
+    process.exit(0);
+  }
+  case 'review-land': console.log('No MUST findings.\n\nVERDICT: LAND'); break;
+  case 'review-sendback': console.log('MUST: feature.txt is wrong.\n\nVERDICT: SEND-BACK'); break;
+  case 'review-malformed': console.log('Looks fine to me, ship it.'); break;
+  case 'review-conflict': console.log('VERDICT: SEND-BACK\nlooks ok\nVERDICT: LAND'); break;
+  case 'review-detect': {
+    // Reads the reviewed file in its disposable checkout: a representative defect check.
+    const text = readFileSync('feature.txt', 'utf8');
+    console.log(text.includes('BUG') ? 'MUST: feature.txt contains BUG (feature.txt:1).\n\nVERDICT: SEND-BACK' : 'No MUST.\n\nVERDICT: LAND');
+    break;
+  }
+  case 'review-mutate': { writeFileSync('feature.txt', 'reviewer edit\n'); console.log('VERDICT: LAND'); break; }
+  case 'review-stage': { writeFileSync('feature.txt', 'staged edit\n'); g('add', 'feature.txt'); console.log('VERDICT: LAND'); break; }
+  case 'review-delete': { g('rm', '-q', 'feature.txt'); console.log('VERDICT: LAND'); break; }
+  case 'review-assume-unchanged': { g('update-index', '--assume-unchanged', 'feature.txt'); writeFileSync('feature.txt', 'hidden edit\n'); console.log('VERDICT: LAND'); break; }
+  case 'review-skip-worktree': { g('update-index', '--skip-worktree', 'feature.txt'); writeFileSync('feature.txt', 'hidden edit\n'); console.log('VERDICT: LAND'); break; }
+  case 'review-same-stat': {
+    // Same size, mtime restored: git's stat shortcut would see nothing.
+    const st = statSync('feature.txt');
+    const old = readFileSync('feature.txt', 'utf8');
+    writeFileSync('feature.txt', old.replace(/[a-z]/, (c) => (c === 'x' ? 'y' : 'x')));
+    utimesSync('feature.txt', st.atime, st.mtime);
+    console.log('VERDICT: LAND');
+    break;
+  }
+  case 'review-chmod': { chmodSync('feature.txt', 0o755); console.log('VERDICT: LAND'); break; }
+  case 'review-commit': { commit('feature.txt', 'reviewer commit\n', 'reviewer commit'); console.log('VERDICT: LAND'); break; }
+  case 'review-artifacts': {
+    // Normal test runs leave caches and output that are not part of the revision.
+    mkdirSync('__pycache__', { recursive: true });
+    writeFileSync(path.join('__pycache__', 'x.cpython.pyc'), 'cache');
+    writeFileSync('test-output.log', 'ok\n');
+    console.log('Ran the tests.\n\nVERDICT: LAND');
+    break;
+  }
+  default: console.error(`fake-pi: unknown mode ${mode}`); process.exit(9);
+}

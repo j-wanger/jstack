@@ -1,0 +1,236 @@
+#!/usr/bin/env node
+// nana — focused build tool: brief -> pi builder -> project checks -> independent review -> local integration.
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import * as path from 'node:path';
+import { NAME, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
+import { cancel, recover, startBuild, startReview, supervise, waitRun } from '../lib/runs.mjs';
+import { runChecks } from '../lib/checks.mjs';
+import { deriveStatus, formatStatus } from '../lib/status.mjs';
+import { integrate } from '../lib/integrate.mjs';
+import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
+
+const USAGE = `usage: nana <command> [options]
+
+  start --repo <path> --brief <file> [--id <task>] [--base <branch>] --check "<cmd>"...
+        [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
+        [--max-builds N] [--max-reviews N] [--build-secs N] [--review-secs N] [--stall-secs N]
+                              create the task record, copy the brief, create the task worktree
+  build <task> [--message "..."] [--wait]
+                              launch the pi builder (first build, or a repair from review/check evidence)
+  check <task>                run the declared project checks at the exact committed tip
+  review <task> [--again] [--wait]
+                              independent pi review of the exact tip in a disposable detached checkout
+  drive <task> [--integrate] [--timeout-secs N]
+                              take the next steps automatically until a decision or terminal state
+  status <task> [--json]      evidence-derived state and the next action
+  wait <task> [--timeout-secs N]
+  cancel <task>               stop the task's active run (its process group only); work is kept
+  recover <task>              finalize a run whose supervisor died; stops leftovers, re-runs nothing
+  integrate <task>            fast-forward the base branch to the accepted tip
+  note <task> --kind decision|observation|proposal|question --source "<who, when>" "<text>"
+  handoff <task>              sourced continuation summary for a fresh session
+  search <query> [--project P]
+  tasks [--project P]
+  budget <task> --max-builds N|--max-reviews N --reason "<why>"
+  brief-template              print a compact brief template
+
+  <task> is <project>/<id> or a unique <id>. Records: ${recordsRoot()}
+`;
+
+function parse(argv, spec) {
+  const opts = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith('--')) { opts._.push(a); continue; }
+    const name = a.slice(2);
+    if (!(name in spec)) throw new Error(`unknown option ${a}`);
+    if (spec[name] === 'bool') { opts[name] = true; continue; }
+    const v = argv[++i];
+    if (v === undefined) throw new Error(`${a} needs a value`);
+    if (spec[name] === 'list') (opts[name] ??= []).push(v); else opts[name] = v;
+  }
+  return opts;
+}
+const int = (v, name, def) => {
+  if (v === undefined) return def;
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error(`--${name} must be a positive whole number`);
+  return n;
+};
+const out = (s) => process.stdout.write(`${s}\n`);
+
+function cmdStart(argv) {
+  const o = parse(argv, { repo: 'str', brief: 'str', id: 'str', base: 'str', check: 'list', builder: 'str', reviewer: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
+  const checks = o.check ?? [];
+  if (!checks.length) throw new Error('declare the project checks with --check "<cmd>" (repeatable); acceptance needs passing project checks at the reviewed revision');
+  const top = realpathSync(git(path.resolve(o.repo), ['rev-parse', '--show-toplevel']));
+  const common = realpathSync(path.resolve(top, git(top, ['rev-parse', '--git-common-dir'])));
+  const mainCheckout = path.basename(common) === '.git' ? path.dirname(common) : top;
+  const project = path.basename(mainCheckout);
+  const base = o.base ?? git(top, ['branch', '--show-current']);
+  if (!base) throw new Error('repository is on a detached HEAD; pass --base <branch>');
+  const baseRev = git(top, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`]);
+  const briefText = readFileSync(path.resolve(o.brief), 'utf8');
+  const title = briefText.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '') ?? 'task';
+  const id = o.id ?? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task'}-${now().slice(0, 10)}`;
+  if (!NAME.test(id) || !NAME.test(project)) throw new Error(`invalid task or project name: ${project}/${id}`);
+  const paths = taskPaths(project, id);
+  if (existsSync(paths.task)) throw new Error(`task ${project}/${id} already exists; use \`nana status ${project}/${id}\``);
+  const branch = `nana/${id}`;
+  if (git(top, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0) throw new Error(`branch ${branch} already exists`);
+  const worktree = path.join(worktreesRoot(), project, id);
+  if (existsSync(worktree)) throw new Error(`worktree path ${worktree} already exists`);
+  const warnings = briefWarnings(briefText);
+  mkdirSync(paths.dir, { recursive: true });
+  copyFileSync(path.resolve(o.brief), paths.brief);
+  mkdirSync(path.dirname(worktree), { recursive: true });
+  git(top, ['worktree', 'add', '-b', branch, worktree, baseRev]);
+  const record = {
+    schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
+    brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
+    checks,
+    builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
+    budget: {
+      maxBuilds: int(o['max-builds'], 'max-builds', 4), maxReviews: int(o['max-reviews'], 'max-reviews', 4),
+      buildSecs: int(o['build-secs'], 'build-secs', 3600), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
+      checkSecs: int(o['check-secs'], 'check-secs', 1800), stallSecs: int(o['stall-secs'], 'stall-secs', 300),
+    },
+    createdAt: now(),
+  };
+  if (record.builder.provider === record.reviewer.provider && record.builder.model === record.reviewer.model) {
+    warnings.push('builder and reviewer use the same model; review is still a separate session without the builder\'s reasoning, but model variety is lost');
+  }
+  writeJsonAtomic(paths.task, record);
+  event(paths, 'created', { base, baseRev, worktree: record.worktree, brief: record.brief });
+  out(`created ${project}/${id}\n  brief ${paths.brief}\n  worktree ${record.worktree} (${branch} from ${base} @ ${baseRev.slice(0, 12)})\n  checks: ${checks.join(' ; ')}`);
+  for (const w of warnings) out(`  warning: ${w}`);
+  out(`next: nana build ${project}/${id}`);
+}
+
+const ctxOf = (ref) => findTask(ref);
+
+async function cmdDrive(ctx, o) {
+  // Takes only steps whose evidence makes them unambiguous; stops for anything needing judgment.
+  const deadline = o['timeout-secs'] ? Date.now() + Number(o['timeout-secs']) * 1000 : 0;
+  let lastTipRepaired = null;
+  for (let step = 0; step < 50; step++) {
+    if (deadline && Date.now() > deadline) return out('drive: timeout; work continues in its run if one is active');
+    const fresh = findTask(`${ctx.project}/${ctx.task}`);
+    const s = deriveStatus(fresh);
+    out(`drive: ${s.state} — ${s.next}`);
+    if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
+    if (s.state === 'ready-to-build') { startBuild(fresh); continue; }
+    if (s.state === 'ready-for-review') {
+      if (!s.acceptance?.checks) { const r = await runChecks(fresh); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
+      startReview(fresh); continue;
+    }
+    if (s.state === 'changes-requested' && !s.next.startsWith('repair budget')) {
+      if (lastTipRepaired === s.tip) return out('drive: stopped — the last repair made no new commit; diagnose or replan');
+      lastTipRepaired = s.tip;
+      startBuild(fresh); continue;
+    }
+    if (s.state === 'accepted' && o.integrate) { const r = integrate(fresh); out(`drive: integrated ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
+    out(formatStatus(s));
+    return;
+  }
+  out('drive: step limit reached');
+}
+
+async function main() {
+  const [cmd, ...argv] = process.argv.slice(2);
+  switch (cmd) {
+    case undefined: case 'help': case '--help': case '-h': return out(USAGE);
+    case '_supervise': return supervise(argv[0], argv[1], argv[2]);
+    case 'start': return cmdStart(argv);
+    case 'brief-template': return out(promptText('brief-template.md'));
+    case 'build': {
+      const o = parse(argv, { message: 'str', wait: 'bool', 'max-secs': 'str' });
+      const ctx = ctxOf(o._[0]);
+      const r = startBuild(ctx, { message: o.message ?? null, maxSecs: o['max-secs'] ? int(o['max-secs'], 'max-secs') : undefined });
+      out(`build ${r.runName} started (supervisor ${r.supervisorPid}); output ${path.join(r.runDir, 'report.md')}`);
+      if (o.wait) { await waitRun(ctx.paths); out(formatStatus(deriveStatus(ctxOf(o._[0])))); }
+      return;
+    }
+    case 'review': {
+      const o = parse(argv, { again: 'bool', wait: 'bool', 'max-secs': 'str' });
+      const ctx = ctxOf(o._[0]);
+      const r = startReview(ctx, { again: Boolean(o.again), maxSecs: o['max-secs'] ? int(o['max-secs'], 'max-secs') : undefined });
+      out(`review ${r.runName} started (supervisor ${r.supervisorPid}); output ${path.join(r.runDir, 'review.md')}`);
+      if (o.wait) { await waitRun(ctx.paths); out(formatStatus(deriveStatus(ctxOf(o._[0])))); }
+      return;
+    }
+    case 'check': {
+      const o = parse(argv, {});
+      const r = await runChecks(ctxOf(o._[0]));
+      for (const x of r.results) out(`  ${x.exit === 0 ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
+      for (const p of r.problems) out(`  problem: ${p}`);
+      out(`checks ${r.pass ? 'PASS' : 'FAIL'} at ${r.revision}`);
+      process.exitCode = r.pass ? 0 : 1;
+      return;
+    }
+    case 'drive': { const o = parse(argv, { integrate: 'bool', 'timeout-secs': 'str' }); return cmdDrive(ctxOf(o._[0]), o); }
+    case 'status': {
+      const o = parse(argv, { json: 'bool' });
+      const s = deriveStatus(ctxOf(o._[0]));
+      return out(o.json ? JSON.stringify(s, null, 2) : formatStatus(s));
+    }
+    case 'wait': {
+      const o = parse(argv, { 'timeout-secs': 'str' });
+      const ctx = ctxOf(o._[0]);
+      const r = await waitRun(ctx.paths, { timeoutSecs: o['timeout-secs'] ? Number(o['timeout-secs']) : 0 });
+      out(formatStatus(deriveStatus(ctxOf(o._[0]))));
+      process.exitCode = r.done ? 0 : 1;
+      return;
+    }
+    case 'cancel': { const ctx = ctxOf(parse(argv, {})._[0]); const r = await cancel(ctx); out(JSON.stringify(r)); return out(formatStatus(deriveStatus(ctxOf(`${ctx.project}/${ctx.task}`)))); }
+    case 'recover': { const ctx = ctxOf(parse(argv, {})._[0]); const r = recover(ctx); out(JSON.stringify(r)); return out(formatStatus(deriveStatus(ctxOf(`${ctx.project}/${ctx.task}`)))); }
+    case 'integrate': {
+      const r = integrate(ctxOf(parse(argv, {})._[0]));
+      return out(r.already ? `already integrated: ${r.base} contains ${r.tip}` : `integrated ${r.tip} into ${r.base} (${r.method}); previous ${r.previousBaseHead.slice(0, 12)}`);
+    }
+    case 'note': {
+      const o = parse(argv, { kind: 'str', source: 'str' });
+      const n = addNote(ctxOf(o._[0]), { kind: o.kind, source: o.source, text: o._.slice(1).join(' ') });
+      return out(`noted ${n.kind} (${n.source})`);
+    }
+    case 'handoff': return out(handoff(ctxOf(parse(argv, {})._[0])));
+    case 'search': {
+      const o = parse(argv, { project: 'str' });
+      const hits = search(o._.join(' '), { project: o.project ?? null });
+      for (const h of hits) out(`${h.file}:${h.line} [${h.kind}] ${h.text}`);
+      if (!hits.length) out('no matches');
+      return;
+    }
+    case 'tasks': {
+      const o = parse(argv, { project: 'str' });
+      const root = recordsRoot();
+      const projects = o.project ? [o.project] : (existsSync(root) ? readdirSync(root) : []);
+      for (const p of projects) {
+        let ids = [];
+        try { ids = readdirSync(path.join(root, p)); } catch {}
+        for (const id of ids) {
+          if (!existsSync(taskPaths(p, id).task)) continue;
+          try { const s = deriveStatus(findTask(`${p}/${id}`)); out(`${p}/${id}: ${s.state} — ${s.next}`); }
+          catch (error) { out(`${p}/${id}: unreadable (${error.message})`); }
+        }
+      }
+      return;
+    }
+    case 'budget': {
+      const o = parse(argv, { 'max-builds': 'str', 'max-reviews': 'str', reason: 'str' });
+      if (!o.reason) throw new Error('--reason is required: a budget change is a recorded decision');
+      const ctx = ctxOf(o._[0]);
+      const before = { ...ctx.record.budget };
+      if (o['max-builds']) ctx.record.budget.maxBuilds = int(o['max-builds'], 'max-builds');
+      if (o['max-reviews']) ctx.record.budget.maxReviews = int(o['max-reviews'], 'max-reviews');
+      writeJsonAtomic(ctx.paths.task, ctx.record);
+      event(ctx.paths, 'budget', { before, after: ctx.record.budget, reason: o.reason });
+      return out(`budget: builds ${ctx.record.budget.maxBuilds}, reviews ${ctx.record.budget.maxReviews} (${o.reason})`);
+    }
+    default: throw new Error(`unknown command ${cmd}\n${USAGE}`);
+  }
+}
+
+main().catch((error) => { process.stderr.write(`nana: ${error.message}\n`); process.exitCode = 1; });

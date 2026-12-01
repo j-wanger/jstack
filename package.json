@@ -1,0 +1,13 @@
+{
+  "name": "nana-pi-focused",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Focused nana-pi: brief -> pi builder -> project checks -> independent review -> local integration",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "nana": "bin/nana.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test --test-concurrency=4 tests/*.test.mjs"
+  }
+}
