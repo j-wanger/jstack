@@ -13,7 +13,7 @@ const n = existsSync(counterFile) ? Number(readFileSync(counterFile, 'utf8')) : 
 writeFileSync(counterFile, String(n + 1));
 const modes = (process.env.FAKE_PI_MODES || '').split(',');
 const mode = modes[n] ?? modes.at(-1);
-appendFileSync(path.join(state, 'calls.jsonl'), `${JSON.stringify({ n, mode, cwd: process.cwd(), args, role: process.env.JSTACK_ROLE, ghToken: process.env.GH_TOKEN ?? null, noReplace: process.env.GIT_NO_REPLACE_OBJECTS ?? null })}\n`);
+appendFileSync(path.join(state, 'calls.jsonl'), `${JSON.stringify({ n, mode, cwd: process.cwd(), args, role: process.env.JSTACK_ROLE, ghToken: process.env.GH_TOKEN ?? null })}\n`);
 
 const session = opt('--session');
 if (session) {

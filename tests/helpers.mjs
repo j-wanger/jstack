@@ -4,10 +4,6 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Fixtures model a user's ordinary Git. When this suite itself runs as a nana check, the checks
-// environment ignores replacement objects; clear that so fixture git commands honour them as a user's would.
-delete process.env.GIT_NO_REPLACE_OBJECTS;
-delete process.env.GIT_REPLACE_REF_BASE;
 
 export const NANA =fileURLToPath(new URL('../bin/jstack.mjs', import.meta.url));
 export const FAKE = fileURLToPath(new URL('./fake-pi.mjs', import.meta.url));

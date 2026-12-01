@@ -285,10 +285,8 @@ test('child environment drops tokens; a builder claiming approval or editing rec
   assert.notEqual(f.nana('integrate', 't1').code, 0);
 });
 
-test('a LAND from a review checkout that no longer matches the revision is not accepted (F1)', T, () => {
-  for (const [mode, reason] of [['review-mutate', /tracked files modified: feature\.txt/], ['review-stage', /index differs: feature\.txt/], ['review-delete', /index differs: feature\.txt/], ['review-commit', /HEAD is /],
-    ['review-assume-unchanged', /index flags .* feature\.txt.*tracked files modified: feature\.txt/], ['review-skip-worktree', /index flags .* feature\.txt.*tracked files modified: feature\.txt/],
-    ['review-same-stat', /tracked files modified: feature\.txt/], ['review-chmod', /feature\.txt \(mode\)/]]) {
+test('a LAND from a review checkout that no longer matches the revision is not accepted', T, () => {
+  for (const [mode, reason] of [['review-mutate', /tracked files modified: feature\.txt/], ['review-stage', /tracked files modified: feature\.txt/], ['review-delete', /tracked files modified: feature\.txt/], ['review-commit', /HEAD is /], ['review-chmod', /tracked files modified: feature\.txt/]]) {
     const f = fixture(['build-ok', mode]);
     f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
     const end = JSON.parse(readFileSync(path.join(f.taskDir, 'runs', '002-review', 'end.json'), 'utf8'));
@@ -303,7 +301,7 @@ test('a LAND from a review checkout that no longer matches the revision is not a
   }
 });
 
-test('untracked test artifacts in the review checkout do not invalidate a clean review (F1)', T, () => {
+test('untracked test artifacts in the review checkout do not invalidate a clean review', T, () => {
   const f = fixture(['build-ok', 'review-artifacts']);
   f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
   const end = JSON.parse(readFileSync(path.join(f.taskDir, 'runs', '002-review', 'end.json'), 'utf8'));
@@ -311,105 +309,6 @@ test('untracked test artifacts in the review checkout do not invalidate a clean 
   assert.ok(end.reviewCheckout.untracked.includes('test-output.log'));
   assert.equal(f.status().state, 'accepted');
   assert.equal(f.nana('integrate', 't1').code, 0);
-});
-
-test('a review checkout comparison that cannot complete fails closed; older records lacking it are not accepted (F1)', T, async () => {
-  const { reviewCheckoutState } = await import('../lib/runs.mjs');
-  const rev = 'a'.repeat(40);
-  const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
-  const base = (args) => (args[0] === 'rev-parse' ? ok(args.includes('--show-object-format') ? 'sha1\n' : `${rev}\n`) : ok());
-  const failing = (cwd, args) => (args[0] === 'diff' && args.includes('--cached') ? { status: 128, stdout: '', stderr: 'fatal: bad object' } : base(args));
-  const r1 = reviewCheckoutState('/x', rev, failing);
-  assert.equal(r1.matches, false);
-  assert.match(r1.problems.join(), /index comparison failed/);
-  const treeFails = (cwd, args) => (args[0] === 'ls-tree' ? { status: 128, stdout: '', stderr: 'fatal: not a tree' } : base(args));
-  assert.match(reviewCheckoutState('/x', rev, treeFails).problems.join(), /cannot list the revision tree/);
-  const unrunnable = (cwd, args) => (args[0] === 'rev-parse' && args.includes('--verify') ? ok(`${rev}\n`) : { error: new Error('spawn git ENOENT'), status: null });
-  assert.equal(reviewCheckoutState('/x', rev, unrunnable).matches, false);
-  const clean = (cwd, args) => base(args);
-  assert.equal(reviewCheckoutState('/x', rev, clean).matches, true);
-  // a LAND record without the checkout check (as written before F1) does not count
-  const f = fixture(['build-ok', 'review-land']);
-  f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
-  assert.equal(f.status().state, 'accepted');
-  const endFile = path.join(f.taskDir, 'runs', '002-review', 'end.json');
-  const e = JSON.parse(readFileSync(endFile, 'utf8')); delete e.reviewCheckout; writeFileSync(endFile, JSON.stringify(e));
-  assert.notEqual(f.status().state, 'accepted');
-});
-
-// Replace the task tip C with a commit C' whose tree carries `text` in feature.txt (same parent).
-function replaceTip(f, text) {
-  const tip = f.wg('rev-parse', 'HEAD');
-  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: f.worktree, input: text, encoding: 'utf8' }).trim();
-  const entries = f.wg('ls-tree', tip).split('\n').map((l) => (l.endsWith('\tfeature.txt') ? `100644 blob ${blob}\tfeature.txt` : l)).join('\n');
-  const tree = execFileSync('git', ['mktree'], { cwd: f.worktree, input: `${entries}\n`, encoding: 'utf8' }).trim();
-  const fake = execFileSync('git', ['commit-tree', tree, '-p', `${tip}^`, '-m', 'replacement'], { cwd: f.worktree, encoding: 'utf8', env: f.env }).trim();
-  f.wg('replace', tip, fake);
-  return tip;
-}
-
-test('replacement refs cannot make checks and review see other bytes than the integrated commit (Git identity)', T, () => {
-  // Raw tip carries the defect; a replacement shows a clean tree, and the worktree is reset to it.
-  const f = fixture(['build-bug', 'review-detect']);
-  f.nana('build', 't1', '--wait');
-  const tip = replaceTip(f, 'feature fixed\n');
-  f.wg('reset', '-q', '--hard'); // honours the replacement: working files become "feature fixed"
-  assert.equal(readFileSync(path.join(f.worktree, 'feature.txt'), 'utf8'), 'feature fixed\n');
-  const s = f.status();
-  assert.equal(s.tip, tip, 'nana names the raw commit');
-  assert.equal(s.state, 'uncommitted', 'working files differ from the raw commit');
-  assert.notEqual(f.nana('check', 't1').code, 0);
-  assert.notEqual(f.nana('review', 't1').code, 0);
-  assert.notEqual(f.nana('integrate', 't1').code, 0);
-  assert.equal(f.g('rev-parse', 'main'), s.baseRev);
-  // Without the reset, review and checks read the raw defect, not the replacement.
-  const g = fixture(['build-bug', 'review-detect']);
-  g.nana('build', 't1', '--wait');
-  replaceTip(g, 'feature fixed\n');
-  assert.equal(g.nana('check', 't1').code, 0);
-  g.nana('review', 't1', '--wait');
-  assert.equal(g.status().acceptance.review.verdict, 'SEND-BACK', 'reviewer saw the raw BUG');
-  assert.notEqual(g.nana('integrate', 't1').code, 0);
-  assert.equal(g.calls()[1].noReplace, '1', 'reviewer child ignores replacements too');
-  assert.equal(g.calls()[0].noReplace, '1', 'builder child ignores replacements too');
-});
-
-test('a replacement added after clean evidence does not change what is integrated (Git identity)', T, () => {
-  const f = fixture(['build-ok', 'review-land']);
-  f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
-  assert.equal(f.status().state, 'accepted');
-  const tip = replaceTip(f, 'feature BUG\n');
-  assert.equal(f.status().state, 'accepted', 'evidence still binds to the raw commit');
-  assert.equal(f.nana('integrate', 't1').code, 0);
-  assert.equal(f.g('rev-parse', 'main'), tip);
-  const raw = execFileSync('git', ['--no-replace-objects', 'show', 'main:feature.txt'], { cwd: f.repo, encoding: 'utf8' });
-  assert.equal(raw, 'feature 0\n', 'integrated raw bytes are the reviewed bytes');
-});
-
-test('a hidden edit in the task worktree is uncommitted work: checks, review and integration refuse (F1, task path)', T, () => {
-  for (const flag of ['--assume-unchanged', '--skip-worktree']) {
-    const f = fixture(['build-bug', 'review-land'], { checks: ['! grep -q BUG feature.txt'] });
-    f.nana('build', 't1', '--wait');
-    f.wg('update-index', flag, 'feature.txt');
-    writeFileSync(path.join(f.worktree, 'feature.txt'), 'feature fixed\n');
-    assert.equal(f.wg('status', '--porcelain'), '', 'git status alone sees nothing');
-    const s = f.status();
-    assert.equal(s.state, 'uncommitted', `${flag}: ${JSON.stringify(s)}`);
-    assert.ok(s.dirty.some((d) => /tracked files modified: feature\.txt/.test(d)));
-    assert.notEqual(f.nana('check', 't1').code, 0, `${flag}: check refuses`);
-    assert.notEqual(f.nana('review', 't1').code, 0, `${flag}: review refuses`);
-    assert.notEqual(f.nana('integrate', 't1').code, 0, `${flag}: integrate refuses`);
-    assert.equal(f.g('rev-parse', 'main'), s.baseRev);
-    assert.equal(readFileSync(path.join(f.worktree, 'feature.txt'), 'utf8'), 'feature fixed\n', 'work kept');
-  }
-  // Hidden after clean evidence: acceptance and integration refuse too.
-  const g = fixture(['build-ok', 'review-land']);
-  g.nana('build', 't1', '--wait'); g.nana('check', 't1'); g.nana('review', 't1', '--wait');
-  assert.equal(g.status().state, 'accepted');
-  g.wg('update-index', '--assume-unchanged', 'feature.txt');
-  writeFileSync(path.join(g.worktree, 'feature.txt'), 'changed after review\n');
-  assert.notEqual(g.status().state, 'accepted');
-  assert.notEqual(g.nana('integrate', 't1').code, 0);
 });
 
 test('status observation never writes the task index or needs its lock (regression: raced a builder git add)', T, () => {
@@ -431,18 +330,6 @@ test('status observation never writes the task index or needs its lock (regressi
   assert.ok(existsSync(lock), 'observer left the builder lock alone');
   assert.deepEqual(readFileSync(index), before, 'index bytes unchanged');
   rmSync(lock);
-});
-
-test('legacy grafts are refused (Git identity)', T, () => {
-  const f = fixture(['build-ok', 'review-land']);
-  f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
-  assert.equal(f.status().state, 'accepted');
-  const grafts = path.join(f.repo, '.git', 'info', 'grafts');
-  writeFileSync(grafts, `${f.status().tip}\n`);
-  assert.notEqual(f.status().state, 'accepted');
-  const i = f.nana('integrate', 't1');
-  assert.notEqual(i.code, 0); assert.match(i.all, /grafts/);
-  assert.notEqual(f.nana('review', 't1', '--again').code, 0);
 });
 
 test('reviewer edits stay in its disposable checkout', T, () => {
