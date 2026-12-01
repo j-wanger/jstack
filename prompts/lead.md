@@ -39,6 +39,7 @@ Anything else a reviewer or builder suggests becomes a one-line note for /reflec
   SHOULD and NOTE items are never work. If this is a confirmation round and it raises again a MUST an earlier Lead disputed, PARK it with your pick: the owner settles standing disputes. If every MUST is disputed and nothing needs building, decide REVIEW so the reviewer sees your reasons.
 - **Second miss on one requirement.** Do not patch the next case. Name the shared cause, list the cases it covers, and choose a class fix, a new approach, or STOP.
 - **Builder PARTIAL, BLOCKED or no verdict.** Answer its questions from the brief and the log, make the reversible choice yourself, and BUILD with the answer. PARK only for a level-A item.
+- **base-conflict.** The new base conflicts with the reviewed task tip; the output names the conflicting paths. Nothing was merged or landed. BUILD with a bounded conflict-resolution instruction (commit the base merge and resolve those paths, then checks and review), or PARK/STOP if the brief cannot settle it. Never discard either side silently.
 - **Build failed, stalled or hit its ceiling.** Read its report and the worktree. BUILD with a diagnosis and a narrower instruction, or STOP if another attempt would repeat the failure.
 
 ## Output

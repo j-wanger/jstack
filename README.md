@@ -2,6 +2,8 @@
 
 A build process, not an always-on agent: every run starts with the owner's `/build`.
 
+Flow: build → checks → review → local land. If the base moves under a reviewed tip, drive merges it in the clean task worktree and re-runs checks; the review carries only when the tree is the computed merge. Conflicts stop for a fresh Lead with the conflicting paths; neither branch is changed.
+
 ```
 /build <feature|bug-fix|refactor> <goal> [no-land] [builds=N] [reviews=N]
 ```

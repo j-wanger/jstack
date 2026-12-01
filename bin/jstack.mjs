@@ -218,6 +218,14 @@ async function cmdDrive(ctx, o) {
         stopped(`the Lead decided ${r.decision}`);
         return out(r.body);
       }
+      if (s.state === 'base-moved') {
+        if (!s.onBranch || s.dirty?.length || s.activeRun) return stopped('base merge needs a clean task branch with no active run');
+        const merged = git(fresh.record.worktree, ['merge-tree', '--write-tree', s.tip, s.baseHead]);
+        const tip = git(fresh.record.worktree, ['commit-tree', merged, '-p', s.tip, '-p', s.baseHead, '-m', `Merge ${fresh.record.base} into ${fresh.record.branch}`]);
+        git(fresh.record.worktree, ['reset', '--hard', tip]);
+        out(`drive: merged ${s.baseHead.slice(0, 12)} into task at ${tip.slice(0, 12)}`);
+        continue;
+      }
       if (s.state === 'accepted' && land) { const r = integrate(fresh); out(`drive: landed ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
     } catch (error) {
       return stopped(error.message);
