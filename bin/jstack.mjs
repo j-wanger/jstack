@@ -9,10 +9,15 @@ import { runChecks } from '../lib/checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
+import { DEFAULT_LEAD, answer, runLead, standingCall, stopFor } from '../lib/lead.mjs';
+import { playbookRecord } from '../lib/playbooks.mjs';
+import { report, formatReport } from '../lib/report.mjs';
+import { runAgent } from '../lib/agent.mjs';
 
 const USAGE = `usage: jstack <command> [options]
 
   start --repo <path> --brief <file> [--id <task>] [--base <branch>] --check "<cmd>"...
+        [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--build-secs N] [--review-secs N] [--stall-secs N]
                               create the task record, copy the brief, create the task worktree
@@ -21,8 +26,11 @@ const USAGE = `usage: jstack <command> [options]
   check <task>                run the declared project checks at the exact committed tip
   review <task> [--again] [--wait]
                               independent pi review of the exact tip in a disposable detached checkout
-  drive <task> [--integrate] [--timeout-secs N]
-                              take the next steps automatically until a decision or terminal state
+  drive <task> [--no-land] [--timeout-secs N]
+                              build -> checks -> review; at each judgment stop a fresh read-only Lead
+                              decides; lands the accepted tip locally unless --no-land
+  answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
+  report <task> [--json]      facts for the owner's report, from records
   status <task> [--json]      evidence-derived state and the next action
   wait <task> [--timeout-secs N]
   cancel <task>               stop the task's active run (its process group only); work is kept
@@ -34,6 +42,9 @@ const USAGE = `usage: jstack <command> [options]
   tasks [--project P]
   budget <task> --max-builds N|--max-reviews N --reason "<why>"
   brief-template              print a compact brief template
+  agent --model provider/model[:thinking] [--mode read|review|write] [--cwd dir]
+        [--prompt-file f | --prompt "..."] [--system-file f] [--out f] [--max-secs N]
+                              one headless pi agent on any model family (panels, second opinions)
 
   <task> is <project>/<id> or a unique <id>. Records: ${recordsRoot()}
 `;
@@ -61,7 +72,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 function cmdStart(argv) {
-  const o = parse(argv, { repo: 'str', brief: 'str', id: 'str', base: 'str', check: 'list', builder: 'str', reviewer: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { repo: 'str', brief: 'str', id: 'str', base: 'str', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   const checks = o.check ?? [];
   if (!checks.length) throw new Error('declare the project checks with --check "<cmd>" (repeatable); acceptance needs passing project checks at the reviewed revision');
@@ -92,6 +103,8 @@ function cmdStart(argv) {
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
     checks,
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
+    lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
+    playbook: o.playbook ? playbookRecord(o.playbook) : null,
     budget: {
       maxBuilds: int(o['max-builds'], 'max-builds', 4), maxReviews: int(o['max-reviews'], 'max-reviews', 4),
       buildSecs: int(o['build-secs'], 'build-secs', 3600), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
@@ -112,26 +125,54 @@ function cmdStart(argv) {
 const ctxOf = (ref) => findTask(ref);
 
 async function cmdDrive(ctx, o) {
-  // Takes only steps whose evidence makes them unambiguous; stops for anything needing judgment.
+  // Runner: takes only steps whose evidence is unambiguous. At a judgment stop it runs a fresh
+  // read-only Lead and carries out its call. Failed checks go straight back to the builder.
   const deadline = o['timeout-secs'] ? Date.now() + Number(o['timeout-secs']) * 1000 : 0;
+  const land = !o['no-land'];
   let lastTipRepaired = null;
+  const stopped = (why) => out(`drive: stopped — ${why}`);
   for (let step = 0; step < 50; step++) {
     if (deadline && Date.now() > deadline) return out('drive: timeout; work continues in its run if one is active');
     const fresh = findTask(`${ctx.project}/${ctx.task}`);
     const s = deriveStatus(fresh);
     out(`drive: ${s.state} — ${s.next}`);
-    if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
-    if (s.state === 'ready-to-build') { startBuild(fresh); continue; }
-    if (s.state === 'ready-for-review') {
-      if (!s.acceptance?.checks) { const r = await runChecks(fresh); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
-      startReview(fresh); continue;
+    try {
+      if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
+      if (s.state === 'ready-to-build') { startBuild(fresh); continue; }
+      if (s.state === 'ready-for-review') {
+        if (!s.acceptance?.checks) { const r = await runChecks(fresh); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
+        startReview(fresh); continue;
+      }
+      const checksOnly = s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');
+      if (checksOnly) {
+        if (lastTipRepaired === s.tip) return stopped('the last repair made no new commit; diagnose or replan');
+        lastTipRepaired = s.tip;
+        startBuild(fresh); continue;
+      }
+      const stop = stopFor(fresh, s);
+      if (stop) {
+        if (lastTipRepaired === s.tip) return stopped('the last repair made no new commit; diagnose or replan');
+        const standing = standingCall(fresh.paths, s.tip, stop.kind);
+        if (standing) {
+          stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at ${stop.kind}; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
+          return out(standing.body);
+        }
+        out(`drive: ${stop.kind} at ${s.tip.slice(0, 12)} — running a fresh Lead`);
+        const r = await runLead(fresh, stop, s);
+        if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem}); see ${r.dir}`);
+        out(`drive: Lead decided ${r.decision} (${r.dir})`);
+        if (r.decision === 'BUILD') { lastTipRepaired = s.tip; startBuild(fresh, { lead: r.body }); continue; }
+        if (r.decision === 'REVIEW') {
+          if (!s.acceptance?.checks) { const c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
+          startReview(fresh, { again: true }); continue;
+        }
+        stopped(`the Lead decided ${r.decision}`);
+        return out(r.body);
+      }
+      if (s.state === 'accepted' && land) { const r = integrate(fresh); out(`drive: landed ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
+    } catch (error) {
+      return stopped(error.message);
     }
-    if (s.state === 'changes-requested' && !s.next.startsWith('repair budget')) {
-      if (lastTipRepaired === s.tip) return out('drive: stopped — the last repair made no new commit; diagnose or replan');
-      lastTipRepaired = s.tip;
-      startBuild(fresh); continue;
-    }
-    if (s.state === 'accepted' && o.integrate) { const r = integrate(fresh); out(`drive: integrated ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
     out(formatStatus(s));
     return;
   }
@@ -170,7 +211,25 @@ async function main() {
       process.exitCode = r.pass ? 0 : 1;
       return;
     }
-    case 'drive': { const o = parse(argv, { integrate: 'bool', 'timeout-secs': 'str' }); return cmdDrive(ctxOf(o._[0]), o); }
+    case 'drive': { const o = parse(argv, { integrate: 'bool', 'no-land': 'bool', 'timeout-secs': 'str' }); return cmdDrive(ctxOf(o._[0]), o); }
+    case 'answer': {
+      const o = parse(argv, {});
+      answer(ctxOf(o._[0]), o._.slice(1).join(' '));
+      return out('answered; the next Lead reads it in the decision log. Run `jstack drive` to continue.');
+    }
+    case 'report': {
+      const o = parse(argv, { json: 'bool' });
+      const r = report(ctxOf(o._[0]));
+      return out(o.json ? JSON.stringify(r, null, 2) : formatReport(r));
+    }
+    case 'agent': {
+      const o = parse(argv, { model: 'str', mode: 'str', cwd: 'str', prompt: 'str', 'prompt-file': 'str', 'system-file': 'str', out: 'str', 'max-secs': 'str', 'stall-secs': 'str' });
+      const r = await runAgent({ model: o.model, mode: o.mode, cwd: o.cwd, prompt: o.prompt, promptFile: o['prompt-file'], systemFile: o['system-file'], outFile: o.out, maxSecs: o['max-secs'] ? int(o['max-secs'], 'max-secs') : undefined, stallSecs: o['stall-secs'] ? int(o['stall-secs'], 'stall-secs') : undefined });
+      if (!o.out) process.stdout.write(r.text);
+      if (!r.ok) process.stderr.write(`jstack agent: ${r.problem} (record ${r.dir})\n`);
+      process.exitCode = r.ok ? 0 : 1;
+      return;
+    }
     case 'status': {
       const o = parse(argv, { json: 'bool' });
       const s = deriveStatus(ctxOf(o._[0]));

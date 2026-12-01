@@ -11,9 +11,11 @@ delete process.env.GIT_REPLACE_REF_BASE;
 
 export const NANA =fileURLToPath(new URL('../bin/jstack.mjs', import.meta.url));
 export const FAKE = fileURLToPath(new URL('./fake-pi.mjs', import.meta.url));
+export const FAKE_CLAUDE = fileURLToPath(new URL('./fake-claude.mjs', import.meta.url));
 chmodSync(FAKE, 0o755);
+chmodSync(FAKE_CLAUDE, 0o755);
 
-export function fixture(modes, { checks = ['test -f feature.txt'], extra = [] } = {}) {
+export function fixture(modes, { checks = ['test -f feature.txt'], extra = [], lead = [] } = {}) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'nana-test-')));
   const repo = path.join(root, 'proj');
   const state = path.join(root, 'fake');
@@ -28,7 +30,7 @@ export function fixture(modes, { checks = ['test -f feature.txt'], extra = [] } 
   writeFileSync(brief, '# Add feature\n\n## Purpose\nAdd feature.txt.\n\n## Acceptance\n- feature.txt exists and has no BUG.\n');
   const env = {
     ...process.env, JSTACK_RECORDS: path.join(root, 'records'), JSTACK_WORKTREES: path.join(root, 'worktrees'),
-    JSTACK_PI: FAKE, FAKE_PI_STATE: state, FAKE_PI_MODES: modes.join(','), JSTACK_POLL_SECS: '1',
+    JSTACK_PI: FAKE, JSTACK_CLAUDE: FAKE_CLAUDE, FAKE_LEAD_MODES: lead.join(','), FAKE_PI_STATE: state, FAKE_PI_MODES: modes.join(','), JSTACK_POLL_SECS: '1',
     GIT_AUTHOR_NAME: 'nana test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'nana test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
   };
   const nana = (...a) => {
@@ -41,8 +43,9 @@ export function fixture(modes, { checks = ['test -f feature.txt'], extra = [] } 
   const worktree = path.join(root, 'worktrees', 'proj', 't1');
   const status = () => JSON.parse(nana('status', 't1', '--json').out);
   const calls = () => (existsSync(path.join(state, 'calls.jsonl')) ? readFileSync(path.join(state, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  const leadCalls = () => (existsSync(path.join(state, 'lead-calls.jsonl')) ? readFileSync(path.join(state, 'lead-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   const wg = (...a) => execFileSync('git', a, { cwd: worktree, encoding: 'utf8', env }).trim();
-  return { root, repo, state, env, nana, taskDir, worktree, status, calls, g, wg, brief };
+  return { root, repo, state, env, nana, taskDir, worktree, status, calls, leadCalls, g, wg, brief };
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -46,15 +46,27 @@ test('happy path: build, checks, independent review, integrate once; unrelated w
   assert.ok(end.resources.contextFiles.some((p) => p.endsWith('AGENTS.md')));
 });
 
-test('exit 0 with malformed or partial self-report stays unverified; drive does not advance it', T, () => {
+test('builder PARTIAL or no verdict: drive runs a read-only Lead; a PARK stops the run and is not re-asked', T, () => {
   for (const mode of ['build-malformed', 'build-partial']) {
-    const f = fixture([mode]);
+    const f = fixture([mode], { lead: ['park'] });
     f.nana('build', 't1', '--wait');
     const s = f.status();
     assert.equal(s.state, 'unverified', `${mode}: ${JSON.stringify(s)}`);
-    const d = f.nana('drive', 't1', '--integrate');
-    assert.match(d.out, /UNVERIFIED/);
-    assert.equal(f.calls().length, 1, 'drive started nothing else');
+    const d = f.nana('drive', 't1');
+    assert.match(d.out, /parked|decided PARK/, d.all);
+    assert.equal(f.calls().length, 1, 'drive started no other build or review');
+    const lead = f.leadCalls();
+    assert.equal(lead.length, 1);
+    assert.equal(lead[0].cwd, f.worktree);
+    assert.equal(lead[0].args[lead[0].args.indexOf('--tools') + 1], 'Read,Grep,Glob', 'the Lead holds no shell');
+    assert.equal(lead[0].role, 'lead');
+    const again = f.nana('drive', 't1');
+    assert.match(again.out, /parked this run/);
+    assert.equal(f.leadCalls().length, 1, 'a standing PARK is not re-asked until the owner answers');
+    assert.equal(f.nana('answer', 't1', 'no deletes outside the worktree').code, 0);
+    f.nana('drive', 't1');
+    assert.equal(f.leadCalls().length, 2, 'after an answer the next Lead runs');
+    assert.match(f.leadCalls()[1].args[1], /OWNER .*no deletes outside the worktree/);
     assert.notEqual(f.g('rev-parse', 'main'), s.tip);
   }
 });
@@ -203,18 +215,50 @@ test('a second concurrent build is refused; a repeat build needs a reason', T, a
   assert.equal(g.calls().length, 2);
 });
 
-test('drive repairs from review evidence and confirms the corrected revision', T, () => {
-  const f = fixture(['build-bug', 'review-detect', 'build-fix', 'review-detect']);
-  const d = f.nana('drive', 't1', '--integrate');
+test('SEND-BACK stops at the Lead; its message replaces the review text; the confirmed tip lands', T, () => {
+  const f = fixture(['build-bug', 'review-detect', 'build-fix', 'review-detect'], { lead: ['build'] });
+  const d = f.nana('drive', 't1');
   assert.equal(d.code, 0, d.all);
   const s = f.status();
   assert.equal(s.state, 'integrated', `${d.all}\n${JSON.stringify(s)}`);
   assert.equal(readFileSync(path.join(f.repo, 'feature.txt'), 'utf8'), 'feature fixed\n');
   const calls = f.calls();
   assert.deepEqual(calls.map((c) => c.mode), ['build-bug', 'review-detect', 'build-fix', 'review-detect']);
-  assert.match(calls[2].args.at(-1), /requested changes/, 'repair prompt carries the review findings');
-  assert.match(readFileSync(path.join(f.taskDir, 'runs', '004-review', 'review-prompt.md'), 'utf8'), /confirmation round/);
-  assert.ok(calls[2].args.includes('--session') && calls[2].args[calls[2].args.indexOf('--session') + 1] === calls[0].args[calls[0].args.indexOf('--session') + 1], 'repair continues the builder session');
+  assert.equal(f.leadCalls().length, 1);
+  assert.match(f.leadCalls()[0].args[1], /Stop: send-back/);
+  const repair = calls[2].args.at(-1);
+  assert.match(repair, /The Lead/);
+  assert.match(repair, /STRIKE: the suggested regression suite/);
+  assert.ok(!repair.includes('VERDICT: SEND-BACK'), 'the builder does not see the review text');
+  const confirm = readFileSync(path.join(f.taskDir, 'runs', '004-review', 'review-prompt.md'), 'utf8');
+  assert.match(confirm, /confirmation round/);
+  assert.match(confirm, /The Lead's response/);
+  const log = readFileSync(path.join(f.taskDir, 'decisions.jsonl'), 'utf8');
+  assert.match(log, /"decision":"BUILD"/);
+  const r = JSON.parse(f.nana('report', 't1', '--json').out);
+  assert.equal(r.state, 'integrated');
+  assert.equal(r.lead.byDecision.BUILD, 1);
+  assert.equal(r.reflect, false);
+});
+
+test('a Lead REVIEW disputes findings: the same tip is re-reviewed with its reasons, then lands', T, () => {
+  const f = fixture(['build-bug', 'review-sendback', 'review-land'], { lead: ['review'] });
+  const d = f.nana('drive', 't1');
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.deepEqual(f.calls().map((c) => c.mode), ['build-bug', 'review-sendback', 'review-land']);
+  const confirm = readFileSync(path.join(f.taskDir, 'runs', '003-review', 'review-prompt.md'), 'utf8');
+  assert.match(confirm, /DISPUTE MUST 1/);
+});
+
+test('unreadable Lead output stops the run honestly; --no-land leaves an accepted tip unlanded', T, () => {
+  const f = fixture(['build-bug', 'review-sendback'], { lead: ['garbage'] });
+  const d = f.nana('drive', 't1');
+  assert.match(d.out, /Lead's output is unusable/);
+  assert.equal(f.calls().length, 2);
+  const g = fixture(['build-ok', 'review-land']);
+  g.nana('drive', 't1', '--no-land');
+  assert.equal(g.status().state, 'accepted');
+  assert.equal(g.leadCalls().length, 0, 'no judgment stop, no Lead');
 });
 
 test('budget exhaustion stops repair honestly', T, () => {
