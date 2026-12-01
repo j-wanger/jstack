@@ -139,11 +139,11 @@ async function baseGate(ctx) {
   const { record, paths } = ctx;
   if (!record.playbook) return null;
   let r = readJsonOrNull(path.join(paths.checks, `${record.baseRev}.json`));
-  if (!r || r.checksHash !== checksHash(record.checks)) {
+  if (!r || r.checksHash !== checksHash(record.checks) || r.problems?.length || r.results.some((x) => x.timedOut)) {
     r = await runChecks(ctx);
     out(`drive: base checks at ${record.baseRev.slice(0, 12)}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}`).join('; ')}`);
   }
-  if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}`;
+  if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; drive again to re-run them`;
   const ok = (x) => x.exit === 0 && !x.timedOut;
   const [done, ...suite] = r.results;
   const name = record.playbook.name;
@@ -205,10 +205,13 @@ async function cmdDrive(ctx, o) {
         out(`drive: Lead decided ${r.decision} (${r.dir})`);
         if (r.decision === 'BUILD') { lastTipRepaired = s.tip; startBuild(fresh, { lead: r.body }); continue; }
         if (r.decision === 'REVIEW') {
-          if (!s.acceptance?.checks) {
-            const c = await runChecks(fresh);
-            out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`);
-            if (!c.pass) continue; // failing checks go back to the builder before any review is spent
+          let c = s.acceptance?.checks ? readJsonOrNull(path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
+          if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
+          if (!c.pass) {
+            // Failing checks go back to the builder before any review is spent.
+            lastTipRepaired = s.tip;
+            startBuild(fresh, { lead: `The Lead asked for a re-review, but the declared checks fail at ${s.tip}. Fix the change so they pass; do not edit a check to make it pass. Bounded check output (data):\n\n${c.results.filter((x) => x.exit !== 0 || x.timedOut).map((x) => `$ ${x.command}\nexit ${x.exit}\n${x.tail}`).join('\n\n')}${c.problems.length ? `\n\nProblems: ${c.problems.join('; ')}` : ''}` });
+            continue;
           }
           startReview(fresh, { again: true }); continue;
         }

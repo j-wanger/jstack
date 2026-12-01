@@ -293,6 +293,11 @@ test('a build that leaves uncommitted work is sent back once to commit; the repo
   f.nana('drive', 't1');
   assert.equal(f.status().state, 'integrated');
   assert.match(f.calls()[1].args.at(-1), /left uncommitted changes/);
+  // on a bug-fix task the base gate's expected red record is not handed to the builder as a repair
+  const b = fixture(['build-dirty', 'build-ok', 'review-land'], { extra: ['--playbook', 'bug-fix'] });
+  b.nana('drive', 't1');
+  assert.equal(b.status().state, 'integrated');
+  assert.doesNotMatch(b.calls()[1].args.at(-1), /declared project checks failed/);
   const g = fixture(['build-ok', 'review-land']);
   g.nana('build', 't1', '--wait');
   writeFileSync(path.join(g.worktree, 'extra.txt'), 'by hand\n');
