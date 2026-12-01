@@ -276,6 +276,9 @@ test('playbook prerequisites are checked at base before the first build', T, () 
     const d = f.nana('drive', 't1');
     assert.match(d.out, reason, `${playbook}: ${d.all}`);
     assert.equal(f.calls().length, 0, `${playbook}: nothing built`);
+    assert.equal(f.status().state, 'base-gate', playbook);
+    assert.match(f.nana('drive', 't1').out, /base-gate/, 'a second drive does not build past the gate');
+    assert.equal(f.calls().length, 0);
   }
   // a passing gate builds, and the playbook's own limits apply
   const g = fixture(['build-ok', 'review-land'], { extra: ['--playbook', 'refactor'], checks: ['test -f README.md'] });
