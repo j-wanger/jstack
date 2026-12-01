@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// nana — focused build tool: brief -> pi builder -> project checks -> independent review -> local integration.
+// jstack — build tool: brief -> pi builder -> project checks -> independent review -> local integration.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import * as path from 'node:path';
 import { NAME, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
@@ -10,7 +10,7 @@ import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 
-const USAGE = `usage: nana <command> [options]
+const USAGE = `usage: jstack <command> [options]
 
   start --repo <path> --brief <file> [--id <task>] [--base <branch>] --check "<cmd>"...
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
@@ -77,8 +77,8 @@ function cmdStart(argv) {
   const id = o.id ?? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task'}-${now().slice(0, 10)}`;
   if (!NAME.test(id) || !NAME.test(project)) throw new Error(`invalid task or project name: ${project}/${id}`);
   const paths = taskPaths(project, id);
-  if (existsSync(paths.task)) throw new Error(`task ${project}/${id} already exists; use \`nana status ${project}/${id}\``);
-  const branch = `nana/${id}`;
+  if (existsSync(paths.task)) throw new Error(`task ${project}/${id} already exists; use \`jstack status ${project}/${id}\``);
+  const branch = `jstack/${id}`;
   if (git(top, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0) throw new Error(`branch ${branch} already exists`);
   const worktree = path.join(worktreesRoot(), project, id);
   if (existsSync(worktree)) throw new Error(`worktree path ${worktree} already exists`);
@@ -106,7 +106,7 @@ function cmdStart(argv) {
   event(paths, 'created', { base, baseRev, worktree: record.worktree, brief: record.brief });
   out(`created ${project}/${id}\n  brief ${paths.brief}\n  worktree ${record.worktree} (${branch} from ${base} @ ${baseRev.slice(0, 12)})\n  checks: ${checks.join(' ; ')}`);
   for (const w of warnings) out(`  warning: ${w}`);
-  out(`next: nana build ${project}/${id}`);
+  out(`next: jstack build ${project}/${id}`);
 }
 
 const ctxOf = (ref) => findTask(ref);
@@ -233,4 +233,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { process.stderr.write(`nana: ${error.message}\n`); process.exitCode = 1; });
+main().catch((error) => { process.stderr.write(`jstack: ${error.message}\n`); process.exitCode = 1; });

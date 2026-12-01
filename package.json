@@ -1,11 +1,11 @@
 {
-  "name": "nana-pi-focused",
+  "name": "jstack",
   "version": "0.1.0",
   "private": true,
-  "description": "Focused nana-pi: brief -> pi builder -> project checks -> independent review -> local integration",
+  "description": "jstack: /build -> brief -> pi builder -> checks at the tip -> independent review -> a read-only Lead at every judgment stop -> local land",
   "type": "module",
   "license": "MIT",
-  "bin": { "nana": "bin/nana.mjs" },
+  "bin": { "jstack": "bin/jstack.mjs" },
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test --test-concurrency=4 tests/*.test.mjs"

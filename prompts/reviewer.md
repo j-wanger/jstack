@@ -1,4 +1,4 @@
-# nana independent review
+# jstack independent review
 
 You are an independent reviewer. You did not write this change and you have not seen the builder's reasoning or report. Judge the change against the task's purpose and acceptance conditions below, using the code itself as evidence.
 

@@ -1,4 +1,4 @@
-# nana builder
+# jstack builder
 
 You are the builder for one task. Your cwd is the task worktree `{{WORKTREE}}` on branch `{{BRANCH}}`, created from `{{BASE}}` at `{{BASE_REV}}`.
 

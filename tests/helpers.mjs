@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 delete process.env.GIT_NO_REPLACE_OBJECTS;
 delete process.env.GIT_REPLACE_REF_BASE;
 
-export const NANA =fileURLToPath(new URL('../bin/nana.mjs', import.meta.url));
+export const NANA =fileURLToPath(new URL('../bin/jstack.mjs', import.meta.url));
 export const FAKE = fileURLToPath(new URL('./fake-pi.mjs', import.meta.url));
 chmodSync(FAKE, 0o755);
 
@@ -27,8 +27,8 @@ export function fixture(modes, { checks = ['test -f feature.txt'], extra = [] } 
   const brief = path.join(root, 'brief.md');
   writeFileSync(brief, '# Add feature\n\n## Purpose\nAdd feature.txt.\n\n## Acceptance\n- feature.txt exists and has no BUG.\n');
   const env = {
-    ...process.env, NANA_RECORDS: path.join(root, 'records'), NANA_WORKTREES: path.join(root, 'worktrees'),
-    NANA_PI: FAKE, FAKE_PI_STATE: state, FAKE_PI_MODES: modes.join(','), NANA_POLL_SECS: '1',
+    ...process.env, JSTACK_RECORDS: path.join(root, 'records'), JSTACK_WORKTREES: path.join(root, 'worktrees'),
+    JSTACK_PI: FAKE, FAKE_PI_STATE: state, FAKE_PI_MODES: modes.join(','), JSTACK_POLL_SECS: '1',
     GIT_AUTHOR_NAME: 'nana test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'nana test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
   };
   const nana = (...a) => {
