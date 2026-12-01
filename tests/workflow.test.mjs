@@ -238,6 +238,9 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   const r = JSON.parse(f.nana('report', 't1', '--json').out);
   assert.equal(r.state, 'integrated');
   assert.equal(r.lead.byDecision.BUILD, 1);
+  assert.equal(r.review.verdict, 'LAND', 'the report shows the evidence an integrated tip rested on');
+  assert.equal(r.checks.pass, true);
+  assert.equal(r.budget.builds, '2/4');
   assert.equal(r.reflect, false);
 });
 
