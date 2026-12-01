@@ -47,6 +47,8 @@ claude plugin marketplace add /Users/jwang/jstack
 claude plugin install jstack@jstack-local
 ```
 
+The plugin runs from a cached copy of the skills. After `/reflect` or `/correct` edits a skill, commit it and run `claude plugin update jstack@jstack-local`. Playbooks, prompts and the CLI are read from `/Users/jwang/jstack` directly and need no update.
+
 ## Limits (stated, not solved)
 
 - Limits are advisory. Any shell can run `jstack budget` or edit `task.json`; the report lists every budget event. The Lead cannot raise them because it has no shell. Build a sandbox before any task with a remote or push credentials.
