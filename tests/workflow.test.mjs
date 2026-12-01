@@ -264,6 +264,43 @@ test('unreadable Lead output stops the run honestly; --no-land leaves an accepte
   assert.equal(g.leadCalls().length, 0, 'no judgment stop, no Lead');
 });
 
+test('playbook prerequisites are checked at base before the first build', T, () => {
+  const cases = [
+    ['bug-fix', ['test -f README.md'], /repro .* passes at base/],
+    ['feature', ['test -f README.md'], /already passes at base/],
+    ['refactor', ['test -f missing.txt'], /pin .* fails at base/],
+    ['feature', ['test -f feature.txt', 'false'], /base is already red: `false`/],
+  ];
+  for (const [playbook, checks, reason] of cases) {
+    const f = fixture(['build-ok', 'review-land'], { checks, extra: ['--playbook', playbook] });
+    const d = f.nana('drive', 't1');
+    assert.match(d.out, reason, `${playbook}: ${d.all}`);
+    assert.equal(f.calls().length, 0, `${playbook}: nothing built`);
+  }
+  // a passing gate builds, and the playbook's own limits apply
+  const g = fixture(['build-ok', 'review-land'], { extra: ['--playbook', 'refactor'], checks: ['test -f README.md'] });
+  const rec = JSON.parse(readFileSync(path.join(g.taskDir, 'task.json'), 'utf8'));
+  assert.deepEqual([rec.budget.maxBuilds, rec.budget.maxReviews], [3, 2]);
+  g.nana('drive', 't1');
+  assert.equal(g.status().state, 'integrated');
+});
+
+test('a build that leaves uncommitted work is sent back once to commit; the report shows outside commits and answers', T, () => {
+  const f = fixture(['build-dirty', 'build-ok', 'review-land']);
+  f.nana('drive', 't1');
+  assert.equal(f.status().state, 'integrated');
+  assert.match(f.calls()[1].args.at(-1), /left uncommitted changes/);
+  const g = fixture(['build-ok', 'review-land']);
+  g.nana('build', 't1', '--wait');
+  writeFileSync(path.join(g.worktree, 'extra.txt'), 'by hand\n');
+  g.wg('add', 'extra.txt'); g.wg('commit', '-q', '-m', 'front repaired it');
+  g.nana('answer', 't1', 'ship it');
+  const r = JSON.parse(g.nana('report', 't1', '--json').out);
+  assert.equal(r.commitsOutsideBuilds.length, 1);
+  assert.equal(r.ownerAnswers[0].text, 'ship it');
+  assert.equal(r.reflect, true);
+});
+
 test('budget exhaustion stops repair honestly', T, () => {
   const f = fixture(['build-bug', 'review-detect'], { extra: ['--max-builds', '1'] });
   f.nana('drive', 't1', '--integrate');

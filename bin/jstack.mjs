@@ -5,18 +5,18 @@ import * as path from 'node:path';
 import { NAME, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, recover, startBuild, startReview, supervise, waitRun } from '../lib/runs.mjs';
-import { runChecks } from '../lib/checks.mjs';
+import { checksHash, runChecks } from '../lib/checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, runLead, standingCall, stopFor } from '../lib/lead.mjs';
-import { playbookRecord } from '../lib/playbooks.mjs';
+import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { runAgent } from '../lib/agent.mjs';
 
 const USAGE = `usage: jstack <command> [options]
 
-  start --repo <path> --brief <file> [--id <task>] [--base <branch>] --check "<cmd>"...
+  start --repo <path> --brief <file> [--id <task>] [--base <branch>] --check "<done check>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--build-secs N] [--review-secs N] [--stall-secs N]
@@ -94,6 +94,8 @@ function cmdStart(argv) {
   const worktree = path.join(worktreesRoot(), project, id);
   if (existsSync(worktree)) throw new Error(`worktree path ${worktree} already exists`);
   const warnings = briefWarnings(briefText);
+  const playbook = o.playbook ? playbookRecord(o.playbook) : null;
+  const playbookDefaults = playbook ? playbookLimits(playbook) : {};
   mkdirSync(paths.dir, { recursive: true });
   copyFileSync(path.resolve(o.brief), paths.brief);
   mkdirSync(path.dirname(worktree), { recursive: true });
@@ -104,9 +106,9 @@ function cmdStart(argv) {
     checks,
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
-    playbook: o.playbook ? playbookRecord(o.playbook) : null,
+    playbook,
     budget: {
-      maxBuilds: int(o['max-builds'], 'max-builds', 4), maxReviews: int(o['max-reviews'], 'max-reviews', 4),
+      maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
       buildSecs: int(o['build-secs'], 'build-secs', 3600), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
       checkSecs: int(o['check-secs'], 'check-secs', 1800), stallSecs: int(o['stall-secs'], 'stall-secs', 300),
     },
@@ -124,12 +126,43 @@ function cmdStart(argv) {
 
 const ctxOf = (ref) => findTask(ref);
 
+/**
+ * Playbook prerequisites, checked in code at the base before the first build. The first declared
+ * check is the done check (repro for a bug fix, pin for a refactor); the rest are the project suite.
+ * - feature, bug-fix: the done check must fail at base, or it proves nothing;
+ * - refactor: the pin must pass at base;
+ * - every playbook: the suite must pass at base, so a failure the builder did not cause is never
+ *   sent to it (nana-pi's red-on-base).
+ * Returns a reason to stop, or null.
+ */
+async function baseGate(ctx) {
+  const { record, paths } = ctx;
+  if (!record.playbook) return null;
+  let r = readJsonOrNull(path.join(paths.checks, `${record.baseRev}.json`));
+  if (!r || r.checksHash !== checksHash(record.checks)) {
+    r = await runChecks(ctx);
+    out(`drive: base checks at ${record.baseRev.slice(0, 12)}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}`).join('; ')}`);
+  }
+  if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}`;
+  const ok = (x) => x.exit === 0 && !x.timedOut;
+  const [done, ...suite] = r.results;
+  const name = record.playbook.name;
+  let why = null;
+  if (name === 'refactor' && !ok(done)) why = `the pin \`${done.command}\` fails at base; a refactor needs a green pin first (write it as its own task)`;
+  if ((name === 'feature' || name === 'bug-fix') && ok(done)) why = name === 'bug-fix' ? `the repro \`${done.command}\` passes at base: the bug does not reproduce, so nothing is built` : `the done check \`${done.command}\` already passes at base, so it proves nothing; rewrite it`;
+  const red = suite.filter((x) => !ok(x));
+  if (!why && red.length) why = `the base is already red: ${red.map((x) => `\`${x.command}\``).join(', ')} fail before any change; fix the base or drop the check`;
+  if (why) event(paths, 'base-gate', { playbook: name, revision: record.baseRev, reason: why });
+  return why;
+}
+
 async function cmdDrive(ctx, o) {
   // Runner: takes only steps whose evidence is unambiguous. At a judgment stop it runs a fresh
   // read-only Lead and carries out its call. Failed checks go straight back to the builder.
   const deadline = o['timeout-secs'] ? Date.now() + Number(o['timeout-secs']) * 1000 : 0;
   const land = !o['no-land'];
   let lastTipRepaired = null;
+  let commitNudged = false;
   const stopped = (why) => out(`drive: stopped — ${why}`);
   for (let step = 0; step < 50; step++) {
     if (deadline && Date.now() > deadline) return out('drive: timeout; work continues in its run if one is active');
@@ -138,7 +171,16 @@ async function cmdDrive(ctx, o) {
     out(`drive: ${s.state} — ${s.next}`);
     try {
       if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
-      if (s.state === 'ready-to-build') { startBuild(fresh); continue; }
+      if (s.state === 'ready-to-build') {
+        const gate = await baseGate(fresh);
+        if (gate) return stopped(gate);
+        startBuild(fresh); continue;
+      }
+      if (s.state === 'uncommitted' && s.lastBuild?.outcome === 'completed' && !commitNudged) {
+        commitNudged = true;
+        startBuild(fresh, { message: 'Your last build left uncommitted changes in the worktree. Commit what you intended with explicit paths and remove what you did not intend, then report.' });
+        continue;
+      }
       if (s.state === 'ready-for-review') {
         if (!s.acceptance?.checks) { const r = await runChecks(fresh); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
         startReview(fresh); continue;
@@ -163,7 +205,11 @@ async function cmdDrive(ctx, o) {
         out(`drive: Lead decided ${r.decision} (${r.dir})`);
         if (r.decision === 'BUILD') { lastTipRepaired = s.tip; startBuild(fresh, { lead: r.body }); continue; }
         if (r.decision === 'REVIEW') {
-          if (!s.acceptance?.checks) { const c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
+          if (!s.acceptance?.checks) {
+            const c = await runChecks(fresh);
+            out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`);
+            if (!c.pass) continue; // failing checks go back to the builder before any review is spent
+          }
           startReview(fresh, { again: true }); continue;
         }
         stopped(`the Lead decided ${r.decision}`);
