@@ -13,8 +13,10 @@ Everything reversible inside the request: which findings get fixed, which sugges
 - changing the goal or the done check;
 - raising or loosening a limit, gate or permission, including the build and review budgets;
 - pushing to a shared remote; deploying or activating anything;
-- deleting outside the worktree;
-- messaging anyone outside the run.
+- writing, overwriting or deleting outside the worktree;
+- spending money, creating accounts, or using stored credentials;
+- messaging anyone outside the run;
+- anything else that cannot be undone.
 
 Local land is not level A: the runner lands an accepted tip unless the request said not to.
 

@@ -9,7 +9,7 @@ Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Laure
 1. Restate the target structure and why in one line, quoting the owner's words. Echo it and go on.
 2. Name the behaviour contract: what callers observe that must not change, and the pin that captures it (an existing suite, a characterization test, a snapshot, or an equivalence script). Type check and lint are not a pin.
 3. Name the target shape: module layout, types, call graph as if built today.
-4. Fill the template. The pin is the done check.
+4. Fill the template. The pin is the done check and the first `--check`. It must exist and pass at the base; drive refuses to build otherwise. An area with no pin gets its characterization test as its own task first (a feature whose done check is "the pin exists and passes").
 
 ## Brief template
 
@@ -35,7 +35,7 @@ Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Laure
 
 ## Builder steps
 
-1. Pin first. If the area has no pin, write the characterization test or equivalence script before moving any structure, and commit it alone (`Origin: refactor pin`).
+1. Run the pin first and keep it green on every commit. It already exists; if it turns out not to cover what you are moving, stop with `VERDICT: BLOCKED` and say what it misses.
 2. Subtract before you add: delete dead code, one-caller wrappers, redundant validators and orphan references first.
 3. Move in small behaviour-preserving steps, each keeping the pin green. For an API reshape, migrate every caller and delete the old API in the same wave. No shims, no parallel old and new paths. Check every rename against the files: renames miss strings, prose and back-references.
 4. Prove behaviour is unchanged on the real artifact; for larger moves, run the equivalence check old against new.

@@ -18,7 +18,7 @@ A build process, not an always-on agent: every run starts with the owner's `/bui
 
 ## Flow
 
-1. `/build` → the Front restates (feature waits for your OK), fills the playbook's brief template, and runs `jstack start --playbook ... --check <done check> --check <suite>`. For a bug fix, the repro must fail at the base first.
+1. `/build` → the Front restates (feature waits for your OK), fills the playbook's brief template, and runs `jstack start --playbook ... --check <done check> --check <suite>`. The first `--check` is the done check. Before the first build, drive checks the base: a feature's or bug fix's done check must fail, a refactor's pin must pass, and the suite must pass (a red base is never handed to the builder).
 2. `jstack drive` builds, runs the declared checks at the exact tip (failures go straight back to the builder), and gets an independent review of the exact tip.
 3. At each judgment stop the runner starts a fresh Lead. The stops are SEND-BACK, a builder that ends PARTIAL, BLOCKED or with no verdict, and a failed or stalled build. The Lead's last line is `BUILD`, `REVIEW`, `PARK` or `STOP`, and drive carries it out. A BUILD message replaces the review text. A REVIEW re-reviews the same tip along with the Lead's dispute. A PARK waits for `jstack answer`.
 4. Accepted (LAND at the tip plus passing checks at the tip) → local fast-forward, unless `--no-land`. It never pushes.
@@ -26,7 +26,9 @@ A build process, not an always-on agent: every run starts with the owner's `/bui
 
 ## Level A: always the owner's
 
-Changing the goal or done check; raising or loosening a limit, gate or permission; pushing to a shared remote; deploying or activating; deleting outside the worktree; messaging anyone outside the run. Local land is not level A.
+Changing the goal or done check; raising or loosening a limit, gate or permission; pushing to a shared remote; deploying or activating; writing, overwriting or deleting outside the worktree; spending money, creating accounts, or using stored credentials; messaging anyone outside the run; anything else that cannot be undone. Local land is not level A.
+
+Review sits before land, not before push: nothing pushes, and push is level A. CI and a disclosure scan before push come with the first repo that has a remote.
 
 ## The machinery rule
 

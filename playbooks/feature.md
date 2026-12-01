@@ -9,7 +9,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 1. Restate the goal in one line with its done check, quoting the owner's words. **Wait for the owner's OK on that line.** A wrong goal wastes the whole run.
 2. Trace the affected subsystem: read the entry points and the state the change touches. Read; do not plan in the brief what the builder can discover.
 3. Name the data shape before any code: the types or records, and one owner for each piece of state. Prefer a state machine to scattered booleans, a table to branching, a typed model to repeated shape assumptions.
-4. Fill the template below. Declare the done check as a `--check` along with the project's suite.
+4. Fill the template below. Declare the done check as the first `--check`, then the project's suite. The done check must fail at the base, or it proves nothing; drive checks this before the first build.
 
 ## Brief template
 

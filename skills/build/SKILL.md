@@ -17,6 +17,10 @@ Request: $ARGUMENTS
 
 Parse: playbook (`feature`, `bug-fix`, `refactor`; if missing, pick one and say which), the goal in the owner's words, `no-land`, and any limits (`builds=N`, `reviews=N`).
 
+Not every request is a run:
+- A question with no code change: answer it here, read-only, with citations. Start nothing.
+- A goal that needs more than one independently verifiable change: write the ordered `/build` lines, each with its done check, and stop for the owner's go.
+
 Write one line: the goal and its done check, quoting the owner's words.
 - Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run.
 - Bug fix, refactor: echo the line and go on.
@@ -33,7 +37,9 @@ Write the brief outside the repository, in this session's scratchpad.
 jstack start --repo <repo> --brief <brief.md> --id <short-id> --playbook <playbook> --check "<done check>" --check "<project suite>" [--max-builds N] [--max-reviews N]
 ```
 
-Bug fix: before driving, run `jstack check <task>` while the tip still equals the base. The repro must fail for the bug's reason; read the log. If it passes, report that and build nothing.
+The first `--check` is always the done check (the repro for a bug fix, the pin for a refactor). Pass `--max-*` only for limits the owner gave; otherwise the playbook's defaults apply.
+
+Before the first build, drive runs the checks at the base and stops if the playbook's prerequisites fail: a feature's or bug fix's done check must fail there (or it proves nothing), a refactor's pin must pass, and the suite must pass. If it stops there, read the check log: a done check can also fail for the wrong reason (a missing file or command). Report and fix the brief; do not work around it.
 
 Then run `jstack drive <task>` (add `--no-land` if the request said so) with the Bash tool in the background, and tell the owner it is running. You are notified when it returns. `jstack status <task>` shows progress at any time.
 
@@ -41,10 +47,10 @@ While it runs, do not read partial output, re-run checks, or touch the worktree.
 
 ## 4. Report
 
-When drive returns, run `jstack report <task>` and write at most five lines:
+When drive returns, run `jstack report <task>` and read the last build report it names. Then write at most five lines:
 1. A verdict word and what now works (or what stopped it).
 2. Calls waiting on the owner, each with the Lead's pick (the report's WAITING ON YOU).
-3. What was not verified.
+3. What was not verified, plus the builder's choices and open questions from its last report. A run can land with open questions; they are the owner's to see.
 4. Test files added and deleted, and any budget change.
 5. The records path, and `reflect?` if the report says so.
 
@@ -54,7 +60,7 @@ If the owner answers a parked call, record their words verbatim with `jstack ans
 
 - Make a call during the run, repair the builder's work, or commit in the worktree. The Lead decides; the builder builds.
 - Answer a parked call yourself, or raise a limit without the owner's words in this conversation.
-- Level A, always the owner's: changing the goal or done check; raising or loosening a limit, gate or permission; pushing to a shared remote; deploying or activating; deleting outside the worktree; messaging anyone outside the run.
+- Level A, always the owner's: changing the goal or done check; raising or loosening a limit, gate or permission; pushing to a shared remote; deploying or activating; writing, overwriting or deleting outside the worktree; spending money, creating accounts, or using stored credentials; messaging anyone outside the run; anything else that cannot be undone.
 - Add checks, gates or tests to the brief beyond the done check and the project's suite. Ideas go to `/reflect`.
 - Save memories about the run. Lessons go live only through `/reflect` and the owner's approval.
 
