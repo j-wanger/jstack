@@ -1,10 +1,12 @@
 // Origin: task done check for computed base merges and conflict stops.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import { fixture } from './helpers.mjs';
 const T = { timeout: 90000 };
+const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
 
 function acceptedFixture(lead = []) {
   const f = fixture(['build-ok', 'review-land'], { lead });
@@ -30,6 +32,102 @@ test('base moved cleanly under an accepted task: drive merges, re-runs checks, k
   assert.equal(f.leadCalls().length, 0, 'a clean merge is not a judgment stop');
   const checks = JSON.parse(readFileSync(path.join(f.taskDir, 'checks', `${tip}.json`), 'utf8'));
   assert.equal(checks.pass, true, 'checks were re-run at the merged tip');
+});
+
+test('D1: a concurrent task commit survives the base merge, and a held run lock prevents merging', T, () => {
+  const { f, reviewed } = acceptedFixture();
+  writeFileSync(path.join(f.repo, 'other.txt'), 'other\n'); f.g('add', 'other.txt'); f.g('commit', '-q', '-m', 'base moved');
+  const base = f.g('rev-parse', 'main');
+  const lock = path.join(f.taskDir, 'run.lock');
+  writeFileSync(lock, JSON.stringify({ run: 'another-holder' }));
+  const held = f.nana('drive', 't1');
+  assert.equal(f.wg('rev-parse', 'HEAD'), reviewed);
+  assert.equal(f.wg('status', '--porcelain'), '');
+  assert.equal(JSON.parse(readFileSync(lock, 'utf8')).run, 'another-holder');
+  rmSync(lock);
+
+  const shimDir = path.join(f.root, 'shim'); mkdirSync(shimDir);
+  const shim = path.join(shimDir, 'git');
+  const raced = path.join(f.root, 'raced');
+  const observedLock = path.join(f.root, 'observed-lock');
+  writeFileSync(shim, `#!${process.execPath}\nimport { existsSync, writeFileSync } from 'node:fs';\nimport { spawnSync } from 'node:child_process';\nconst args = process.argv.slice(2);\nconst real = ${JSON.stringify(realGit)};\nconst marker = ${JSON.stringify(raced)};\nif (args[0] === 'commit-tree' && !existsSync(marker)) {\n  writeFileSync(${JSON.stringify(observedLock)}, existsSync(${JSON.stringify(lock)}) ? (await import('node:fs')).readFileSync(${JSON.stringify(lock)}, 'utf8') : 'null');\n  const r = spawnSync(real, ['commit', '-q', '--allow-empty', '-m', 'concurrent task commit'], { stdio: 'inherit' });\n  if (r.status !== 0) process.exit(r.status ?? 1);\n  writeFileSync(marker, spawnSync(real, ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim());\n}\nconst r = spawnSync(real, args, { stdio: 'inherit' });\nprocess.exit(r.status ?? 1);\n`);
+  chmodSync(shim, 0o755);
+  f.env.PATH = `${shimDir}${path.delimiter}${f.env.PATH}`;
+  const d = f.nana('drive', 't1');
+  const concurrent = readFileSync(raced, 'utf8');
+  assert.equal(f.wg('rev-parse', 'HEAD'), concurrent, 'the concurrent commit must not be dropped');
+  assert.match(d.all, /stopped/);
+  assert.ok(d.all.includes(reviewed) && d.all.includes(concurrent), d.all);
+  assert.equal(JSON.parse(readFileSync(observedLock, 'utf8'))?.run, 'base-merge');
+  assert.match(held.all, /active or unrecovered run.*another-holder/);
+  assert.equal(f.wg('rev-parse', 'HEAD^'), reviewed);
+  assert.equal(f.g('rev-parse', 'main'), base);
+  assert.equal(f.wg('status', '--porcelain'), '');
+  assert.equal(existsSync(lock), false);
+});
+
+test('D2: REVIEW at a base conflict stops without checks or a review', T, () => {
+  const { f, reviewed } = acceptedFixture(['review']);
+  writeFileSync(path.join(f.repo, 'feature.txt'), 'main side\n'); f.g('add', 'feature.txt'); f.g('commit', '-q', '-m', 'conflict');
+  const checksFile = path.join(f.taskDir, 'checks', `${reviewed}.json`);
+  const checks = readFileSync(checksFile, 'utf8');
+  const d = f.nana('drive', 't1');
+  assert.match(d.all, /REVIEW cannot resolve a base conflict/);
+  assert.match(d.all, /answer.*drive again/);
+  assert.equal(f.calls().length, 2);
+  assert.equal(f.leadCalls().length, 1);
+  assert.equal(f.wg('rev-parse', 'HEAD'), reviewed);
+  assert.equal(readFileSync(checksFile, 'utf8'), checks);
+});
+
+test('D3: a standing PARK does not survive a different conflicting base head', T, () => {
+  const { f, reviewed } = acceptedFixture(['park', 'park']);
+  writeFileSync(path.join(f.repo, 'feature.txt'), 'first conflict\n'); f.g('add', 'feature.txt'); f.g('commit', '-q', '-m', 'first conflict');
+  const first = f.g('rev-parse', 'main');
+  f.nana('drive', 't1');
+  f.nana('drive', 't1');
+  assert.equal(f.leadCalls().length, 1, 'same base keeps the standing call');
+  writeFileSync(path.join(f.repo, 'feature.txt'), 'second conflict\n'); f.g('add', 'feature.txt'); f.g('commit', '-q', '-m', 'second conflict');
+  const second = f.g('rev-parse', 'main');
+  f.nana('drive', 't1');
+  assert.equal(f.leadCalls().length, 2);
+  const logFile = path.join(f.taskDir, 'decisions.jsonl');
+  const log = readFileSync(logFile, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(log.map((d) => d.baseHead), [first, second]);
+  assert.equal(f.wg('rev-parse', 'HEAD'), reviewed);
+  delete log.at(-1).baseHead;
+  writeFileSync(logFile, log.map((d) => JSON.stringify(d)).join('\n'));
+  f.nana('drive', 't1');
+  assert.equal(f.leadCalls().length, 3, 'legacy entries without a base head do not stand');
+});
+
+test('D4: integrate on a moved base points to drive, not rebase', T, () => {
+  const { f, reviewed } = acceptedFixture();
+  writeFileSync(path.join(f.repo, 'other.txt'), 'other\n'); f.g('add', 'other.txt'); f.g('commit', '-q', '-m', 'base moved');
+  const base = f.g('rev-parse', 'main');
+  const d = f.nana('integrate', 't1');
+  assert.notEqual(d.code, 0);
+  assert.match(d.all, /jstack drive proj\/t1/);
+  assert.doesNotMatch(d.all, /rebase|re-review/i);
+  assert.ok(d.all.includes(base) && d.all.includes(reviewed), d.all);
+});
+
+test('D5: drive records the computed base merge and reports only other outside-build commits', T, () => {
+  const { f, reviewed } = acceptedFixture();
+  writeFileSync(path.join(f.repo, 'other.txt'), 'other\n'); f.g('add', 'other.txt'); f.g('commit', '-q', '-m', 'base moved');
+  const baseHead = f.g('rev-parse', 'main');
+  f.nana('drive', 't1', '--no-land');
+  const merge = f.wg('rev-parse', 'HEAD');
+  const events = readFileSync(path.join(f.taskDir, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((e) => e.kind === 'base-merged');
+  assert.equal(events.length, 1);
+  const { tip, baseHead: recordedBase, merge: recordedMerge, tree } = events[0];
+  assert.deepEqual({ tip, baseHead: recordedBase, merge: recordedMerge, tree }, { tip: reviewed, baseHead, merge, tree: f.wg('rev-parse', 'HEAD^{tree}') });
+  assert.deepEqual(f.wg('rev-parse', 'HEAD^1', 'HEAD^2').split('\n'), [tip, baseHead]);
+  assert.equal(tree, f.g('merge-tree', '--write-tree', tip, baseHead));
+  assert.equal(f.wg('status', '--porcelain'), '');
+  assert.deepEqual(JSON.parse(f.nana('report', 't1', '--json').out).commitsOutsideBuilds, []);
+  f.wg('commit', '-q', '--allow-empty', '-m', 'outside builder');
+  assert.deepEqual(JSON.parse(f.nana('report', 't1', '--json').out).commitsOutsideBuilds, [f.wg('rev-parse', 'HEAD')]);
 });
 
 test('a merged tip whose tree is not the computed merge does not keep the review', T, () => {

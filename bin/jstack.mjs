@@ -2,9 +2,9 @@
 // jstack — build tool: brief -> pi builder -> project checks -> independent review -> local integration.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import * as path from 'node:path';
-import { NAME, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, acquireLock, releaseLock, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
-import { cancel, recover, startBuild, startReview, supervise, waitRun } from '../lib/runs.mjs';
+import { cancel, recover, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksHash, runChecks } from '../lib/checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
@@ -169,7 +169,12 @@ async function cmdDrive(ctx, o) {
     const fresh = findTask(`${ctx.project}/${ctx.task}`);
     const s = deriveStatus(fresh);
     out(`drive: ${s.state} — ${s.next}`);
+    let mergeLocked = false;
     try {
+      if (s.state === 'base-moved' || (s.state === 'interrupted' && s.baseContained === false)) {
+        acquireLock(fresh.paths, { run: 'base-merge' });
+        mergeLocked = true;
+      }
       if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
       if (s.state === 'ready-to-build') {
         const gate = await baseGate(fresh);
@@ -193,8 +198,10 @@ async function cmdDrive(ctx, o) {
       }
       const stop = stopFor(fresh, s);
       if (stop) {
+        // The conflict computation is locked, but Lead/build runs acquire their own locks.
+        if (mergeLocked) { releaseLock(fresh.paths, 'base-merge'); mergeLocked = false; }
         if (lastTipRepaired === s.tip) return stopped('the last repair made no new commit; diagnose or replan');
-        const standing = standingCall(fresh.paths, s.tip, stop.kind);
+        const standing = standingCall(fresh.paths, s.tip, stop.kind, s.baseHead);
         if (standing) {
           stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at ${stop.kind}; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
           return out(standing.body);
@@ -205,6 +212,7 @@ async function cmdDrive(ctx, o) {
         out(`drive: Lead decided ${r.decision} (${r.dir})`);
         if (r.decision === 'BUILD') { lastTipRepaired = s.tip; startBuild(fresh, { lead: r.body }); continue; }
         if (r.decision === 'REVIEW') {
+          if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
           let c = s.acceptance?.checks ? readJsonOrNull(path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
           if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
@@ -222,13 +230,30 @@ async function cmdDrive(ctx, o) {
         if (!s.onBranch || s.dirty?.length || s.activeRun) return stopped('base merge needs a clean task branch with no active run');
         const merged = git(fresh.record.worktree, ['merge-tree', '--write-tree', s.tip, s.baseHead]);
         const tip = git(fresh.record.worktree, ['commit-tree', merged, '-p', s.tip, '-p', s.baseHead, '-m', `Merge ${fresh.record.base} into ${fresh.record.branch}`]);
-        git(fresh.record.worktree, ['reset', '--hard', tip]);
+        const wt = worktreeState(fresh.record);
+        if (wt.branch !== fresh.record.branch || wt.dirty.length) return stopped('task worktree changed during base merge; branch and local changes left untouched');
+        const ref = `refs/heads/${fresh.record.branch}`;
+        const moved = git(fresh.record.worktree, ['update-ref', '-m', 'jstack base merge', ref, tip, s.tip], { allowFail: true });
+        if (moved.status !== 0) {
+          const current = git(fresh.record.worktree, ['rev-parse', ref]);
+          return stopped(`base merge expected task tip ${s.tip}, but branch now names ${current}; branch and worktree left unchanged (${moved.stderr.trim()})`);
+        }
+        // Two-tree checkout refuses to overwrite local tracked or untracked work; unlike reset,
+        // it preserves edits that arrived after status. Roll back only our own ref move on refusal.
+        const checkout = git(fresh.record.worktree, ['read-tree', '-m', '-u', s.tip, tip], { allowFail: true });
+        if (checkout.status !== 0) {
+          git(fresh.record.worktree, ['update-ref', ref, s.tip, tip], { allowFail: true });
+          return stopped(`base merge worktree update refused; local changes preserved: ${checkout.stderr.trim()}`);
+        }
+        event(fresh.paths, 'base-merged', { tip: s.tip, baseHead: s.baseHead, merge: tip, tree: merged });
         out(`drive: merged ${s.baseHead.slice(0, 12)} into task at ${tip.slice(0, 12)}`);
         continue;
       }
       if (s.state === 'accepted' && land) { const r = integrate(fresh); out(`drive: landed ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
     } catch (error) {
       return stopped(error.message);
+    } finally {
+      if (mergeLocked) releaseLock(fresh.paths, 'base-merge');
     }
     out(formatStatus(s));
     return;
