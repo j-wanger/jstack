@@ -6,6 +6,7 @@ import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listR
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, recover, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksHash, runChecks } from '../lib/checks.mjs';
+import { doneChecks } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
@@ -17,7 +18,7 @@ import { runAgent } from '../lib/agent.mjs';
 
 const USAGE = `usage: jstack <command> [options]
 
-  start --repo <path> --brief <file> [--id <task>] [--base <branch>] --check "<done check>" [--check "<suite>"]...
+  start --repo <path> --brief <file> [--id <task>] [--base <branch>] [--done "<cmd>"]... --check "<suite>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--build-secs N] [--review-secs N] [--stall-secs N]
@@ -73,10 +74,13 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 function cmdStart(argv) {
-  const o = parse(argv, { repo: 'str', brief: 'str', id: 'str', base: 'str', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
-  const checks = o.check ?? [];
-  if (!checks.length) throw new Error('declare the project checks with --check "<cmd>" (repeatable); acceptance needs passing project checks at the reviewed revision');
+  const suite = o.check ?? [];
+  const declaredDone = o.done ?? suite.slice(0, 1);
+  // One execution satisfies both declarations when a command is repeated; its done role wins.
+  const checks = o.done ? [...new Set([...declaredDone, ...suite])] : suite;
+  if (!suite.length) throw new Error('declare the project checks with --check "<cmd>" (repeatable); acceptance needs passing project checks at the reviewed revision');
   const top = realpathSync(git(path.resolve(o.repo), ['rev-parse', '--show-toplevel']));
   const common = realpathSync(path.resolve(top, git(top, ['rev-parse', '--git-common-dir'])));
   const mainCheckout = path.basename(common) === '.git' ? path.dirname(common) : top;
@@ -104,7 +108,7 @@ function cmdStart(argv) {
   const record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
-    checks,
+    checks, doneChecks: [...new Set(declaredDone)],
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook,
@@ -128,10 +132,10 @@ function cmdStart(argv) {
 const ctxOf = (ref) => findTask(ref);
 
 /**
- * Playbook prerequisites, checked in code at the base before the first build. The first declared
- * check is the done check (repro for a bug fix, pin for a refactor); the rest are the project suite.
- * - feature, bug-fix: the done check must fail at base, or it proves nothing;
- * - refactor: the pin must pass at base;
+ * Playbook prerequisites, checked in code at the base before the first build. Explicit done checks
+ * (or the first check in legacy records) are repros/pins; remaining checks are the project suite.
+ * - feature, bug-fix: every done check must fail at base, or it proves nothing;
+ * - refactor: every pin must pass at base;
  * - every playbook: the suite must pass at base, so a failure the builder did not cause is never
  *   sent to it (nana-pi's red-on-base).
  * Returns a reason to stop, or null.
@@ -146,11 +150,15 @@ async function baseGate(ctx) {
   }
   if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; drive again to re-run them`;
   const ok = (x) => x.exit === 0 && !x.timedOut;
-  const [done, ...suite] = r.results;
+  const done = new Set(doneChecks(record));
+  const suite = r.results.filter((x) => !done.has(x.command));
   const name = record.playbook.name;
+  const offending = r.results.filter((x) => done.has(x.command) && (name === 'refactor' ? !ok(x) : ok(x)));
   let why = null;
-  if (name === 'refactor' && !ok(done)) why = `the pin \`${done.command}\` fails at base; a refactor needs a green pin first (write it as its own task)`;
-  if ((name === 'feature' || name === 'bug-fix') && ok(done)) why = name === 'bug-fix' ? `the repro \`${done.command}\` passes at base: the bug does not reproduce, so nothing is built` : `the done check \`${done.command}\` already passes at base, so it proves nothing; rewrite it`;
+  if (offending.length) why = offending.map((x) => {
+    if (name === 'refactor') return `the pin \`${x.command}\` fails at base; a refactor needs a green pin first (write it as its own task)`;
+    return name === 'bug-fix' ? `the repro \`${x.command}\` passes at base: the bug does not reproduce, so nothing is built` : `the done check \`${x.command}\` already passes at base, so it proves nothing; rewrite it`;
+  }).join('; ');
   const red = suite.filter((x) => !ok(x));
   if (!why && red.length) why = `the base is already red: ${red.map((x) => `\`${x.command}\``).join(', ')} fail before any change; fix the base or drop the check`;
   if (why) event(paths, 'base-gate', { playbook: name, revision: record.baseRev, reason: why });
