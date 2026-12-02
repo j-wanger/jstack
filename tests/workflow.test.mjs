@@ -246,6 +246,21 @@ test('a stalled builder is killed once and not retried', T, () => {
   assert.equal(f.calls().length, 1);
 });
 
+test('only completed reviews use the review budget; two failed reviews in a row at one tip stop', T, () => {
+  const f = fixture(['build-ok', 'hang', 'hang'], { extra: ['--stall-secs', '2'] });
+  f.nana('build', 't1', '--wait'); f.nana('check', 't1');
+  for (let i = 0; i < 2; i++) {
+    const r = f.nana('review', 't1', '--wait');
+    assert.equal(r.code, 0, r.all);
+  }
+  const s = f.status();
+  assert.match(s.budget.reviews, /^0\//, JSON.stringify(s.budget));
+  const third = f.nana('review', 't1');
+  assert.notEqual(third.code, 0, third.all);
+  assert.match(third.all, /did not complete twice in a row/);
+  assert.equal(f.calls().length, 3, 'no third review was launched');
+});
+
 test('a second concurrent build is refused; a repeat build needs a reason', T, async () => {
   const f = fixture(['hang', 'build-ok']);
   assert.equal(f.nana('build', 't1').code, 0);
