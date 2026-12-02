@@ -28,7 +28,7 @@ export function fixture(modes, { checks = ['test -f feature.txt'], extra = [], l
   writeFileSync(brief, briefText);
   const env = {
     ...process.env, JSTACK_RECORDS: path.join(root, 'records'), JSTACK_WORKTREES: path.join(root, 'worktrees'),
-    JSTACK_PI: FAKE, JSTACK_CLAUDE: FAKE_CLAUDE, FAKE_LEAD_MODES: lead.join(','), FAKE_PI_STATE: state, FAKE_PI_MODES: modes.join(','), JSTACK_POLL_SECS: '1',
+    JSTACK_PI: FAKE, JSTACK_CLAUDE: FAKE_CLAUDE, FAKE_LEAD_MODES: lead.join(','), FAKE_PI_STATE: state, FAKE_PI_MODES: modes.join(','), JSTACK_POLL_SECS: '0.05',
     GIT_AUTHOR_NAME: 'nana test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'nana test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
   };
   const nana = (...a) => {

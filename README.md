@@ -61,4 +61,12 @@ The plugin runs from a cached copy of the skills. After `/reflect` or `/correct`
 - Deliberate tampering is out of scope. A review counts if its checkout's HEAD is the reviewed commit and git sees no tracked change; focused's content hashing, index-flag, replace-object and grafts defences were removed (2026-12-01).
 - Everything in nana-pi-focused's own limits below still applies: advisory isolation, evidence integrity is checked but not cryptographic, one runtime per role, no parallel lanes, no CI/push.
 
+### Check reuse and suite speed
+
+Drive still checks the tip before acceptance and keeps independent review. Each declared command must have evidence for the current tree: a successful command may reuse a completed, problem-free record from this project and repository with the identical Git tree, exact command and child environment. Matching is per command, not by list position: changing the check list never supplies evidence for a new command. Failures, timeouts, errors and interrupted records are not reused. A passing suite command can be reused even when a separate done check failed (the expected negative control at base).
+
+Reuse is deliberately disabled when either checkout has any untracked/ignored contents (including installed dependencies or local config), tracked symlinks or submodules. Those runs execute normally; Git's tree alone cannot vouch for their external inputs. Records name the source revision, record, tree and measured duration; `SUMMARY.md` labels reused results in “How it was checked”. Older records without this evidence are not reusable.
+
+Builders receive the base check durations and run focused checks during work, then the full suite once before the final commit with a timeout above that measurement. Reviewers continue to use drive's passing tip evidence rather than re-running the suite. The seam suite uses four fixture-isolated workflow shards and faster observation polls, with the same assertions and hang/stall deadlines. Each fixture owns its records, worktrees and fake-agent counter; sharding does not share mutable state.
+
 Records: `~/jstack-records/<project>/<task>/` (override `JSTACK_RECORDS`). Worktrees: `~/jstack-worktrees/` (override `JSTACK_WORKTREES`). `npm test` runs the fake-pi and fake-claude seam tests.
