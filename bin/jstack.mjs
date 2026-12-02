@@ -6,7 +6,7 @@ import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listR
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, recover, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksHash, runChecks } from '../lib/checks.mjs';
-import { doneChecks } from '../lib/task-checks.mjs';
+import { taskChecks } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
@@ -108,7 +108,7 @@ function cmdStart(argv) {
   const record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
-    checks, doneChecks: [...new Set(declaredDone)],
+    checks, ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook,
@@ -150,10 +150,10 @@ async function baseGate(ctx) {
   }
   if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; drive again to re-run them`;
   const ok = (x) => x.exit === 0 && !x.timedOut;
-  const done = new Set(doneChecks(record));
-  const suite = r.results.filter((x) => !done.has(x.command));
+  const entries = taskChecks(record);
+  const suite = r.results.filter((x, i) => entries[i].role === 'suite');
   const name = record.playbook.name;
-  const offending = r.results.filter((x) => done.has(x.command) && (name === 'refactor' ? !ok(x) : ok(x)));
+  const offending = r.results.filter((x, i) => entries[i].role === 'done' && (name === 'refactor' ? !ok(x) : ok(x)));
   let why = null;
   if (offending.length) why = offending.map((x) => {
     if (name === 'refactor') return `the pin \`${x.command}\` fails at base; a refactor needs a green pin first (write it as its own task)`;
