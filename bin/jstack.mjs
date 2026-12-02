@@ -171,7 +171,7 @@ async function cmdDrive(ctx, o) {
     out(`drive: ${s.state} — ${s.next}`);
     let mergeLocked = false;
     try {
-      if (s.state === 'base-moved' || (s.state === 'interrupted' && s.baseContained === false)) {
+      if (s.state === 'base-moved') {
         acquireLock(fresh.paths, { run: 'base-merge' });
         mergeLocked = true;
       }
@@ -232,18 +232,13 @@ async function cmdDrive(ctx, o) {
         const tip = git(fresh.record.worktree, ['commit-tree', merged, '-p', s.tip, '-p', s.baseHead, '-m', `Merge ${fresh.record.base} into ${fresh.record.branch}`]);
         const wt = worktreeState(fresh.record);
         if (wt.branch !== fresh.record.branch || wt.dirty.length) return stopped('task worktree changed during base merge; branch and local changes left untouched');
-        const ref = `refs/heads/${fresh.record.branch}`;
-        const moved = git(fresh.record.worktree, ['update-ref', '-m', 'jstack base merge', ref, tip, s.tip], { allowFail: true });
+        if (wt.tip !== s.tip) return stopped(`base merge expected task tip ${s.tip}, but branch now names ${wt.tip}; branch and worktree left unchanged`);
+        // Git updates the branch and checkout together, refusing divergent tips and local
+        // collisions, including ignored files. No separate ref move or rollback is needed.
+        const moved = git(fresh.record.worktree, ['merge', '--ff-only', '--no-overwrite-ignore', tip], { allowFail: true });
         if (moved.status !== 0) {
-          const current = git(fresh.record.worktree, ['rev-parse', ref]);
-          return stopped(`base merge expected task tip ${s.tip}, but branch now names ${current}; branch and worktree left unchanged (${moved.stderr.trim()})`);
-        }
-        // Two-tree checkout refuses to overwrite local tracked or untracked work; unlike reset,
-        // it preserves edits that arrived after status. Roll back only our own ref move on refusal.
-        const checkout = git(fresh.record.worktree, ['read-tree', '-m', '-u', s.tip, tip], { allowFail: true });
-        if (checkout.status !== 0) {
-          git(fresh.record.worktree, ['update-ref', ref, s.tip, tip], { allowFail: true });
-          return stopped(`base merge worktree update refused; local changes preserved: ${checkout.stderr.trim()}`);
+          const current = git(fresh.record.worktree, ['rev-parse', 'HEAD']);
+          return stopped(`base merge refused (expected task tip ${s.tip}, branch now names ${current}); branch and worktree left unchanged: ${(moved.stderr || moved.stdout).trim()}`);
         }
         event(fresh.paths, 'base-merged', { tip: s.tip, baseHead: s.baseHead, merge: tip, tree: merged });
         out(`drive: merged ${s.baseHead.slice(0, 12)} into task at ${tip.slice(0, 12)}`);

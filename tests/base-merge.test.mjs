@@ -59,11 +59,32 @@ test('D1: a concurrent task commit survives the base merge, and a held run lock 
   assert.match(d.all, /stopped/);
   assert.ok(d.all.includes(reviewed) && d.all.includes(concurrent), d.all);
   assert.equal(JSON.parse(readFileSync(observedLock, 'utf8'))?.run, 'base-merge');
-  assert.match(held.all, /active or unrecovered run.*another-holder/);
+  assert.match(held.all, /interrupted/);
+  assert.match(held.all, /jstack recover/);
   assert.equal(f.wg('rev-parse', 'HEAD^'), reviewed);
   assert.equal(f.g('rev-parse', 'main'), base);
   assert.equal(f.wg('status', '--porcelain'), '');
   assert.equal(existsSync(lock), false);
+});
+
+test('D1: an ignored local file survives when the moved base tracks its path', T, () => {
+  const { f, reviewed } = acceptedFixture();
+  const exclude = f.wg('rev-parse', '--git-path', 'info/exclude');
+  writeFileSync(path.resolve(f.worktree, exclude), 'local.cfg\n');
+  const local = path.join(f.worktree, 'local.cfg');
+  writeFileSync(local, 'local data\n');
+  writeFileSync(path.join(f.repo, 'local.cfg'), 'base data\n');
+  f.g('add', '-f', 'local.cfg'); f.g('commit', '-q', '-m', 'base tracks local config');
+  const base = f.g('rev-parse', 'main');
+  const d = f.nana('drive', 't1');
+  assert.match(d.all, /stopped/);
+  assert.match(d.all, /local.cfg/);
+  assert.equal(f.wg('rev-parse', 'HEAD'), reviewed);
+  assert.equal(f.g('rev-parse', 'main'), base);
+  assert.equal(readFileSync(local, 'utf8'), 'local data\n');
+  assert.equal(f.wg('status', '--porcelain'), '');
+  assert.equal(existsSync(path.join(f.taskDir, 'run.lock')), false);
+  assert.equal(f.calls().length, 2);
 });
 
 test('D2: REVIEW at a base conflict stops without checks or a review', T, () => {
