@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpat
 import * as path from 'node:path';
 import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
-import { cancel, recover, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
+import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksHash, runChecks } from '../lib/checks.mjs';
 import { taskChecks } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
@@ -170,10 +170,18 @@ async function cmdDrive(ctx, o) {
   let lastTipRepaired = null;
   let commitNudged = false;
   const stopped = (why) => out(`drive: stopped — ${why}`);
+  // Reviews this drive launched. One that never started (its checkout or launch failed) is not
+  // retried here: the same fault usually persists for seconds to minutes, so drive returns control.
+  const launched = new Set();
+  const review = (c, opts) => { launched.add(startReview(c, opts).runName); };
   for (let step = 0; step < 50; step++) {
     if (deadline && Date.now() > deadline) return out('drive: timeout; work continues in its run if one is active');
     const fresh = findTask(`${ctx.project}/${ctx.task}`);
     const s = deriveStatus(fresh);
+    const lastRun = listRuns(fresh.paths).at(-1);
+    if (lastRun && launched.has(lastRun.name) && reviewNotStarted(lastRun)) {
+      return stopped(`${describeNotStarted(lastRun)}. Nothing was reviewed; it does not count toward the review budget or the two-failure stop. Fix the cause, then retry with \`jstack drive ${s.task}\``);
+    }
     out(`drive: ${s.state} — ${s.next}`);
     let mergeLocked = false;
     try {
@@ -222,7 +230,7 @@ async function cmdDrive(ctx, o) {
             }
           }
         }
-        startReview(fresh); continue;
+        review(fresh); continue;
       }
       const checksOnly = s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');
       if (checksOnly) {
@@ -255,7 +263,7 @@ async function cmdDrive(ctx, o) {
             startBuild(fresh, { lead: `The Lead asked for a re-review, but the declared checks fail at ${s.tip}. Fix the change so they pass; do not edit a check to make it pass. Bounded check output (data):\n\n${c.results.filter((x) => x.exit !== 0 || x.timedOut).map((x) => `$ ${x.command}\nexit ${x.exit}\n${x.tail}`).join('\n\n')}${c.problems.length ? `\n\nProblems: ${c.problems.join('; ')}` : ''}` });
             continue;
           }
-          startReview(fresh, { again: true }); continue;
+          review(fresh, { again: true }); continue;
         }
         stopped(`the Lead decided ${r.decision}`);
         return out(r.body);

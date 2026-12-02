@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, existsSync, copyFileSync, readdirSync, rmSync, utimesSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fixture, until, alive, sleep, DEFAULT_BRIEF } from './helpers.mjs';
@@ -86,6 +86,62 @@ test('only completed reviews use the review budget; two failed reviews in a row 
   assert.notEqual(third.code, 0, third.all);
   assert.match(third.all, /did not complete twice in a row/);
   assert.equal(f.calls().length, 3, 'no third review was launched');
+});
+
+test('a review whose checkout fails is an infrastructure failure: not counted, no immediate retry, drive stops with the error', T, () => {
+  const f = fixture(['build-ok', 'review-land']);
+  // A git shim on PATH fails only the review checkout (`worktree add --detach`), like run 4's
+  // unreadable loose object; every other git call goes to the real git.
+  const shim = path.join(f.root, 'shim');
+  mkdirSync(shim);
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(path.join(shim, 'git'), `#!/bin/sh\ncase " $* " in *" worktree add --detach "*) echo "error: unable to open loose object 0123abcd: Permission denied" >&2; exit 128;; esac\nexec '${realGit}' "$@"\n`);
+  chmodSync(path.join(shim, 'git'), 0o755);
+  const plainPath = f.env.PATH;
+  f.env.PATH = `${shim}${path.delimiter}${plainPath}`;
+  const reviews = () => readdirSync(path.join(f.taskDir, 'runs')).filter((n) => n.endsWith('review'));
+  const ended = (name) => JSON.parse(readFileSync(path.join(f.taskDir, 'runs', name, 'end.json'), 'utf8'));
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const d = f.nana('drive', 't1');
+    assert.equal(d.code, 0, d.all);
+    assert.match(d.out, /drive: stopped — review \d+-review did not start: the review checkout failed \(.*Permission denied.*\)\. Nothing was reviewed; it does not count toward the review budget or the two-failure stop\. Fix the cause, then retry with `jstack drive proj\/t1`/, d.all);
+    assert.equal(reviews().length, attempt, `drive retried the failed checkout in the same run: ${d.all}`);
+    const e = ended(reviews().at(-1));
+    assert.equal(e.outcome, 'infra-failed');
+    assert.equal(e.stage, 'checkout');
+  }
+  assert.equal(f.calls().length, 1, 'no reviewer session started');
+  const s = f.status();
+  assert.equal(s.state, 'ready-for-review');
+  assert.match(s.budget.reviews, /^0\//, JSON.stringify(s.budget));
+  assert.equal(s.reviewAttempts.notStarted.length, 2);
+  assert.equal(s.reviewAttempts.didNotComplete.length, 0);
+  assert.match(s.next, /did not start/);
+  assert.match(f.nana('status', 't1').out, /reviews that did not start at tip \(infrastructure; not counted\): 002-review \(checkout: /);
+  const summary = readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
+  assert.match(summary, /- 003-review: did not start \(infrastructure: checkout failed\); revision [0-9a-f]{40}; not counted toward the review budget or the two-failure stop\. Error: .*Permission denied/);
+  // Two not-started reviews in a row are not "did not complete twice in a row": once the fault is
+  // fixed, the next drive reviews and lands.
+  f.env.PATH = plainPath;
+  const d = f.nana('drive', 't1');
+  assert.doesNotMatch(d.all, /twice in a row/);
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.equal(f.calls().length, 2);
+});
+
+test('a reviewer that fails to launch is an infrastructure failure, not a review that did not complete', T, () => {
+  const f = fixture(['build-ok', 'review-land']);
+  assert.equal(f.nana('build', 't1', '--wait').code, 0);
+  const fake = f.env.JSTACK_PI;
+  f.env.JSTACK_PI = path.join(f.root, 'no-such-pi');
+  for (let i = 0; i < 2; i++) {
+    const d = f.nana('drive', 't1');
+    assert.match(d.out, /drive: stopped — review \d+-review did not start: the reviewer launch failed \(pi failed to launch: .*ENOENT.*\)/, d.all);
+  }
+  assert.match(f.status().budget.reviews, /^0\//);
+  f.env.JSTACK_PI = fake;
+  const d = f.nana('drive', 't1');
+  assert.equal(f.status().state, 'integrated', d.all);
 });
 
 test('readFindings: classed findings parse; "none" lines, prose and table rows do not', () => {
