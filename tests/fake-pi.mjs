@@ -35,6 +35,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 switch (mode) {
   case 'build-ok': { const sha = commit('feature.txt', `feature ${n}\n`, `feature ${n}`); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
+  case 'build-reported': {
+    const sha = commit('feature.txt', `feature ${n}\n`, 'Add feature.txt for the summary repro');
+    console.log(`VERDICT: DONE\nCommits: ${sha} Add feature.txt for the summary repro\nChoices: wrote one line, because the brief asks for nothing more.\nNot verified: feature.txt on a case-insensitive filesystem.\nOpen question: should feature.txt end without a newline?`);
+    break;
+  }
   case 'build-bug': { const sha = commit('feature.txt', 'feature BUG\n', 'feature with bug'); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
   case 'build-fix': { const sha = commit('feature.txt', 'feature fixed\n', 'fix bug'); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
   case 'build-partial': { commit('feature.txt', 'half\n', 'half'); console.log('VERDICT: PARTIAL\nran out of time'); break; }
@@ -66,6 +71,7 @@ switch (mode) {
   }
   case 'review-land': console.log('No MUST findings.\n\nVERDICT: LAND'); break;
   case 'review-land-should': console.log('SHOULD 1: the temporary lock has no run record.\nNOTE 1: none.\n\nVERDICT: LAND'); break;
+  case 'review-probes': console.log('Q1: Can an interrupt leave feature.txt half-written? No: answered from reading code alone (feature.txt:1).\nProbe: node jstack-repro/write.mjs -> feature.txt complete after SIGINT\nSHOULD 1: feature.txt has no trailing context line.\nNOTE 1: the fixture README is unrelated.\n\nVERDICT: LAND'); break;
   case 'review-sendback': console.log('MUST: feature.txt is wrong.\n\nVERDICT: SEND-BACK'); break;
   case 'review-malformed': console.log('Looks fine to me, ship it.'); break;
   case 'review-conflict': console.log('VERDICT: SEND-BACK\nlooks ok\nVERDICT: LAND'); break;
