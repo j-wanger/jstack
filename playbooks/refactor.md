@@ -9,7 +9,7 @@ Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Laure
 1. Restate the target structure and why in one line, quoting the owner's words. Echo it and go on.
 2. Name the behaviour contract: what callers observe that must not change, and the pin that captures it (an existing suite, a characterization test, a snapshot, or an equivalence script). Type check and lint are not a pin.
 3. Name the target shape: module layout, types, call graph as if built today.
-4. Fill the template. The pin is the done check and the first `--check`. It must exist and pass at the base; drive refuses to build otherwise. An area with no pin gets its characterization test as its own task first (a feature whose done check is "the pin exists and passes").
+4. Fill the template. Declare each pin as a done check with repeatable `--done "<cmd>"`, and the suite with `--check`. Every pin must exist and pass at the base; drive refuses to build otherwise. Without `--done`, the first `--check` remains the pin. An area with no pin gets its characterization test as its own task first (a feature whose done check is "the pin exists and passes").
 
 ## Brief template
 

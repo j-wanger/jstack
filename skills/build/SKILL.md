@@ -19,7 +19,8 @@ Parse: playbook (`feature`, `bug-fix`, `refactor`; if missing, pick one and say 
 
 Not every request is a run:
 - A question with no code change: answer it here, read-only, with citations. Start nothing.
-- A goal that needs more than one independently verifiable change: write the ordered `/build` lines, each with its done check, and stop for the owner's go.
+- Related fixes to one code path: keep them in one `/build`, with a done check for each fix, one build and one independent review.
+- Unrelated changes: write the ordered `/build` lines, each with its done check, and stop for the owner's go.
 
 Write one line: the goal and its done check, quoting the owner's words.
 - Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run.
@@ -34,12 +35,12 @@ Write the brief outside the repository, in this session's scratchpad.
 ## 3. Start and drive
 
 ```
-jstack start --repo <repo> --brief <brief.md> --id <short-id> --playbook <playbook> --check "<done check>" --check "<project suite>" [--max-builds N] [--max-reviews N]
+jstack start --repo <repo> --brief <brief.md> --id <short-id> --playbook <playbook> --done "<done check>" [--done "<another done check>"] --check "<project suite>" [--max-builds N] [--max-reviews N]
 ```
 
-The first `--check` is always the done check (the repro for a bug fix, the pin for a refactor). Pass `--max-*` only for limits the owner gave; otherwise the playbook's defaults apply.
+Declare each done check with repeatable `--done` (a repro for each bug fix, a pin for each refactor). Without `--done`, the first `--check` remains the done check for compatibility. Pass `--max-*` only for limits the owner gave; otherwise the playbook's defaults apply.
 
-Before the first build, drive runs the checks at the base and stops if the playbook's prerequisites fail: a feature's or bug fix's done check must fail there (or it proves nothing), a refactor's pin must pass, and the suite must pass. If it stops there, read the check log: a done check can also fail for the wrong reason (a missing file or command). Report and fix the brief; do not work around it.
+Before the first build, drive runs the checks at the base and stops if the playbook's prerequisites fail: every feature or bug-fix done check must fail there (or it proves nothing), every refactor pin must pass, and the suite must pass. If it stops there, read the check log: a done check can also fail for the wrong reason (a missing file or command). Report and fix the brief; do not work around it.
 
 Then run `jstack drive <task>` (add `--no-land` if the request said so) with the Bash tool in the background, and tell the owner it is running. You are notified when it returns. `jstack status <task>` shows progress at any time.
 

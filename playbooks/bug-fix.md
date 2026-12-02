@@ -8,8 +8,8 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 
 1. Restate the bug and its done check in one line, quoting the owner's words. Echo it and go on; do not wait.
 2. Write the done check as a command that fails while the bug is present: the repro.
-3. Fill the template, `jstack start ... --playbook bug-fix --check "<repro>" --check "<suite>"`.
-4. Drive runs the checks at the base before the first build and stops if the repro passes there (the bug does not reproduce: report that, build nothing) or the suite is already red. When the repro fails, it must fail for the bug's reason: a missing file or command also fails, so read the base check log.
+3. Fill the template, `jstack start ... --playbook bug-fix --done "<repro>" [--done "<another repro>"] --check "<suite>"`. Each related fix gets a repro; without `--done`, the first `--check` remains the repro.
+4. Drive runs the checks at the base before the first build and stops if any repro passes there (the bug does not reproduce: report that, build nothing) or the suite is already red. Each repro must fail for its bug's reason: a missing file or command also fails, so read the base check log.
 
 ## Brief template
 
