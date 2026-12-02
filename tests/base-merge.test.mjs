@@ -67,6 +67,34 @@ test('D1: a concurrent task commit survives the base merge, and a held run lock 
   assert.equal(existsSync(lock), false);
 });
 
+test('base-merge lock: a live holder reads as running and cannot be recovered; a dead holder is recoverable', T, async () => {
+  const { spawn } = await import('node:child_process');
+  const { lockHolder } = await import('../lib/store.mjs');
+  const { f } = acceptedFixture();
+  const lock = path.join(f.taskDir, 'run.lock');
+  const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    await new Promise((r) => setTimeout(r, 200));
+    writeFileSync(lock, JSON.stringify({ run: 'base-merge', holder: lockHolder(sleeper.pid), at: new Date().toISOString() }));
+    const s = f.status();
+    assert.equal(s.state, 'running', JSON.stringify(s));
+    assert.equal(s.activeRun.kind, 'base-merge');
+    const r = f.nana('recover', 't1');
+    assert.notEqual(r.code, 0, r.all);
+    assert.match(r.all, /base-merge is in progress/);
+    assert.equal(existsSync(lock), true, 'recover must not delete a live merge lock');
+    const c = f.nana('cancel', 't1');
+    assert.notEqual(c.code, 0, c.all);
+    assert.equal(existsSync(lock), true, 'cancel must not delete a live merge lock');
+  } finally { sleeper.kill('SIGKILL'); }
+  await new Promise((r) => sleeper.exitCode !== null || sleeper.signalCode !== null ? r() : sleeper.once('exit', r));
+  assert.equal(f.status().state, 'interrupted', 'a dead holder leaves an interrupted lock');
+  const r = f.nana('recover', 't1');
+  assert.equal(r.code, 0, r.all);
+  assert.equal(existsSync(lock), false);
+  assert.equal(f.status().state, 'accepted');
+});
+
 test('D1: an ignored local file survives when the moved base tracks its path', T, () => {
   const { f, reviewed } = acceptedFixture();
   const exclude = f.wg('rev-parse', '--git-path', 'info/exclude');

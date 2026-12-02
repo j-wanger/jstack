@@ -2,7 +2,7 @@
 // jstack — build tool: brief -> pi builder -> project checks -> independent review -> local integration.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import * as path from 'node:path';
-import { NAME, acquireLock, releaseLock, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, recover, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksHash, runChecks } from '../lib/checks.mjs';
@@ -172,7 +172,7 @@ async function cmdDrive(ctx, o) {
     let mergeLocked = false;
     try {
       if (s.state === 'base-moved') {
-        acquireLock(fresh.paths, { run: 'base-merge' });
+        acquireLock(fresh.paths, { run: 'base-merge', holder: lockHolder() });
         mergeLocked = true;
       }
       if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
