@@ -143,11 +143,8 @@ const ctxOf = (ref) => findTask(ref);
 async function baseGate(ctx) {
   const { record, paths } = ctx;
   if (!record.playbook) return null;
-  let r = readJsonOrNull(path.join(paths.checks, `${record.baseRev}.json`));
-  if (!r || r.checksHash !== checksHash(record.checks) || r.problems?.length || r.results.some((x) => x.timedOut)) {
-    r = await runChecks(ctx);
-    out(`drive: base checks at ${record.baseRev.slice(0, 12)}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}`).join('; ')}`);
-  }
+  const r = await runChecks(ctx);
+  out(`drive: base checks at ${record.baseRev.slice(0, 12)}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
   if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; drive again to re-run them`;
   const ok = (x) => x.exit === 0 && !x.timedOut;
   const entries = taskChecks(record);

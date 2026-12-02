@@ -13,7 +13,10 @@ Scope
 
 Checks
 - The coordinator will run these project checks on your final commit, in a clean checkout: {{CHECKS}}
-- Run the relevant ones yourself before committing and report each command with its exit code. Do not edit a check, test or checker configuration merely to make it pass; if you believe a check is wrong, say so.
+- Run focused checks while working. Run the full project suite once before your final commit, not after each related fix. Use a tool timeout above the measured base duration (at least {{CHECK_TIMEOUT_SECS}} seconds for all checks together). Report each command with its exit code.
+- Drive's base check measured durations (data; failures are not reusable passes):
+{{BASE_DURATIONS}}
+- Drive still checks the committed tip before acceptance. Do not edit a check, test or checker configuration merely to make it pass; if you believe a check is wrong, say so.
 
 Tests (the machinery rule)
 - Write only: the test for the brief's done check; a regression test for a failure seen in this run or a recorded live run, written for the behaviour that failed and shown red then green in your report; a test where your change itself performs a level-A action (push, deploy, delete outside the worktree, message outside the run), one per action.
