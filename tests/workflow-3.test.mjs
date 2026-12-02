@@ -20,6 +20,14 @@ test('pre-review: with a Threat model, a fresh Lead reads the diff and its quest
   const prompt = readFileSync(path.join(f.taskDir, 'runs', '002-review', 'review-prompt.md'), 'utf8');
   assert.match(prompt, /Questions from the Lead/);
   assert.match(prompt, /Q1:/);
+  // Probes use off-fixture inputs (real records, a varied env and session) and a negative case.
+  assert.ok(prompt.includes(`under \`${path.join(f.root, 'records')}\``), 'the reviewer is pointed at the real records root');
+  assert.match(prompt, /a different environment and session/);
+  assert.match(prompt, /at least one negative case: a realistic input the change must not alter/);
+  const args = lead[0].args;
+  const system = readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
+  assert.match(system, /Tie each question to a realistic, off-fixture input/);
+  assert.match(system, /For each FIX, also name at least one negative case/);
   assert.equal(f.status().state, 'integrated');
   const rep = f.nana('report', 't1');
   assert.match(rep.out, /pre-review 1/);

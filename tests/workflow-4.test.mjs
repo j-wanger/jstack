@@ -88,6 +88,8 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   const tipRev = JSON.parse(readFileSync(path.join(f.taskDir, 'runs', '004-review', 'end.json'), 'utf8')).revision;
   assert.ok(confirm.includes(`Review only the change since ${prevRev} (\`git diff ${prevRev}..${tipRev}\`) and whether each MUST is closed.`), 'the confirmation round is scoped to the repair diff');
   assert.match(confirm, /Re-run, as a Probe line, the input or repro that showed each MUST/);
+  assert.ok(confirm.includes(`For each fix, also run at least one negative case as a Probe line`), 'a fix is confirmed with a case it must not change');
+  assert.ok(confirm.includes(`already behaved correctly at ${prevRev})`), confirm);
   assert.match(confirm, /Raise a new MUST only for a harm the new change causes\./);
   assert.match(confirm, /Do not open an unrelated redesign\./);
   assert.ok(!confirm.includes('repair did not break'), 'the unscoped instruction is gone');
