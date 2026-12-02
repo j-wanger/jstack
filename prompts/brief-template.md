@@ -11,6 +11,7 @@ Why this is wanted and who uses the result. Quote the owner's words when they se
 
 ## Threat model
 - Harms that matter (realistic situation -> consequence): <e.g. data the owner keeps is lost or overwritten; a command that works today stops working; an interrupted run leaves state nothing recovers; a status or count is wrong. For a change that moves git state, also name commits, tracked/untracked/ignored files, locks>
+- Trust surface (summary, report, status, verdict, check results): name both directions, a false pass/"none"/OK and a false fail/alarm, plus existing callers that could break; the done check includes a mixed case (one check passing, one failing). Else omit.
 - Owned by another task (context only): <harm -> task id, when the goal was split; else omit>
 - Not in scope: <harms the owner accepts or that cannot occur here>
 
