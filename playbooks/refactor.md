@@ -29,6 +29,14 @@ Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Laure
 - Paths: <paths>
 - Not in scope: new behaviour of any kind.
 
+## Threat model
+- Harms that matter (realistic situation -> consequence): <e.g. data the owner keeps is lost or overwritten; a command that works today stops working; an interrupted run leaves state nothing recovers; a status or count is wrong. For a change that moves git state, also name commits, tracked/untracked/ignored files, locks>
+- Owned by another task (context only): <harm -> task id, when the goal was split; else omit>
+- Not in scope: <harms the owner accepts or that cannot occur here>
+
+## Questions for the reviewer
+- <1-4 questions a probe can answer: "Can <realistic input> cause <a harm above>?"> Otherwise: None.
+
 ## Decisions this relies on
 - <path:line> — <one line>
 ```

@@ -11,7 +11,9 @@ export const FAKE_CLAUDE = fileURLToPath(new URL('./fake-claude.mjs', import.met
 chmodSync(FAKE, 0o755);
 chmodSync(FAKE_CLAUDE, 0o755);
 
-export function fixture(modes, { checks = ['test -f feature.txt'], extra = [], lead = [] } = {}) {
+export const DEFAULT_BRIEF = '# Add feature\n\n## Purpose\nAdd feature.txt.\n\n## Acceptance\n- feature.txt exists and has no BUG.\n';
+
+export function fixture(modes, { checks = ['test -f feature.txt'], extra = [], lead = [], brief: briefText = DEFAULT_BRIEF } = {}) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'nana-test-')));
   const repo = path.join(root, 'proj');
   const state = path.join(root, 'fake');
@@ -23,7 +25,7 @@ export function fixture(modes, { checks = ['test -f feature.txt'], extra = [], l
   writeFileSync(path.join(repo, 'AGENTS.md'), 'Project rule: keep it small.\n');
   g('add', '.'); g('commit', '-q', '-m', 'init');
   const brief = path.join(root, 'brief.md');
-  writeFileSync(brief, '# Add feature\n\n## Purpose\nAdd feature.txt.\n\n## Acceptance\n- feature.txt exists and has no BUG.\n');
+  writeFileSync(brief, briefText);
   const env = {
     ...process.env, JSTACK_RECORDS: path.join(root, 'records'), JSTACK_WORKTREES: path.join(root, 'worktrees'),
     JSTACK_PI: FAKE, JSTACK_CLAUDE: FAKE_CLAUDE, FAKE_LEAD_MODES: lead.join(','), FAKE_PI_STATE: state, FAKE_PI_MODES: modes.join(','), JSTACK_POLL_SECS: '1',
@@ -41,7 +43,7 @@ export function fixture(modes, { checks = ['test -f feature.txt'], extra = [], l
   const calls = () => (existsSync(path.join(state, 'calls.jsonl')) ? readFileSync(path.join(state, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   const leadCalls = () => (existsSync(path.join(state, 'lead-calls.jsonl')) ? readFileSync(path.join(state, 'lead-calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   const wg = (...a) => execFileSync('git', a, { cwd: worktree, encoding: 'utf8', env }).trim();
-  return { root, repo, state, env, nana, taskDir, worktree, status, calls, leadCalls, g, wg, brief };
+  return { root, repo, state, env, nana, start, taskDir, worktree, status, calls, leadCalls, g, wg, brief };
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

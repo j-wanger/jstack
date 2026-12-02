@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, existsSync, copyFileSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fixture, until, alive, sleep } from './helpers.mjs';
+import { fixture, until, alive, sleep, DEFAULT_BRIEF } from './helpers.mjs';
 import { readFindings } from '../lib/verdict.mjs';
 
 const T = { timeout: 90000 };
@@ -473,4 +473,12 @@ test('continuity: sourced notes, handoff and search', T, () => {
   assert.match(h, /\[proposal\] Consider caching — reviewer/);
   const q = f.nana('search', 'research slice');
   assert.match(q.out, /\[note\]/);
+});
+
+test('start warns when the brief has no Threat model section, and not when it has one', T, () => {
+  const f = fixture([]);
+  assert.match(f.start.out, /warning: no Threat model section/);
+  const threat = '\n## Threat model\n- Harms that matter: feature.txt is lost.\n\n## Questions for the reviewer\n- None.\n';
+  const g = fixture([], { brief: DEFAULT_BRIEF + threat });
+  assert.doesNotMatch(g.start.all, /Threat model/);
 });
