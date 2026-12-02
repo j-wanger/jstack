@@ -18,7 +18,7 @@ Donor: nana-pi (`/Users/jwang/nana-pi`), commit `b0ed1491e95cf6c688efb1117d0fa1c
 | `lib/credential-strip.mjs` | `packages/nana-pack/lib/credential-strip.mjs` (`19a7194b…`) | verbatim |
 | `lib/credential-strip-config.mjs` | `packages/nana-pack/lib/credential-strip-config.mjs` (`2fff8f70…`) | verbatim |
 | `lib/verdict-config.mjs` | `packages/nana-pack/lib/verdict-config.mjs` (`609c6de4…`) | verbatim |
-| `lib/verdict.mjs` | `readVerdict`, `unreadVerdictDetail` from `packages/nana-pack/bin/review-round.mjs` (`443a75de…`) | verbatim functions, new imports header |
+| `lib/verdict.mjs` | `readVerdict`, `unreadVerdictDetail` from `packages/nana-pack/bin/review-round.mjs` (`443a75de…`) | verbatim functions, new imports header; `readFindings` below them is a jstack addition, not from the donor |
 | `lib/watchdog.mjs` | `packages/nana-pack/bin/pi-watchdog.mjs` (`68a966bf…`) | adapted: kept CPU-flat stall detection, ceiling, group kill, exit/error-before-poll fix, `parseCpuSample`; changed to persistent output file, injected command, no automatic retry, descendant-tree CPU sum plus session-file growth as liveness. Donor win32 pi resolution not carried. |
 | `lib/integrate.mjs` | informed by `packages/nana-pack/bin/nana-land.mjs` (`954660b7…`) | rewritten: exact-tip review binding, base-moved refusal, fail closed; GitHub CI, issue and memory steps not carried |
 | `lib/runs.mjs` (review part) | informed by `packages/nana-pack/bin/pi-review.mjs` (`b35a78b2…`) | rewritten: disposable detached review checkout with a post-review match check (HEAD, index, tracked files), reviewer env role, cleanup |

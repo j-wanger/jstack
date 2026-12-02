@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, existsSync, copyFileSync, readdirSync, rmS
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fixture, until, alive, sleep } from './helpers.mjs';
+import { readFindings } from '../lib/verdict.mjs';
 
 const T = { timeout: 90000 };
 
@@ -242,6 +243,36 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   assert.equal(r.checks.pass, true);
   assert.equal(r.budget.builds, '2/4');
   assert.equal(r.reflect, false);
+  assert.equal(r.leadSetAside.length, 1, 'the struck item reaches the owner report');
+  assert.match(r.leadSetAside[0].text, /^STRIKE: the suggested regression suite/);
+  assert.match(f.nana('report', 't1').out, /MUSTs the Lead disputed or struck: 1/);
+});
+
+test('a LAND review with a SHOULD: the finding reaches the owner report, a "none" NOTE does not', T, () => {
+  const f = fixture(['build-ok', 'review-land-should']);
+  const d = f.nana('drive', 't1');
+  assert.equal(d.code, 0, d.all);
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.equal(f.leadCalls().length, 0, 'LAND calls no Lead');
+  const r = JSON.parse(f.nana('report', 't1', '--json').out);
+  assert.equal(r.reviewNotes.length, 1, JSON.stringify(r.reviewNotes));
+  assert.equal(r.reviewNotes[0].cls, 'SHOULD');
+  assert.equal(r.reviewNotes[0].n, 1);
+  assert.match(r.reviewNotes[0].text, /temporary lock has no run record/);
+  assert.deepEqual(r.leadSetAside, []);
+  assert.match(f.nana('report', 't1').out, /review notes \(SHOULD\/NOTE/);
+});
+
+test('readFindings: classed findings parse; "none" lines, prose and table rows do not', () => {
+  for (const empty of ['SHOULD: none.', 'NOTE: None', 'SHOULD-level: none', 'MUST-have behaviour works', 'No MUST findings.', 'No MUST.', '| MUST | x |', '|---|---|']) {
+    assert.deepEqual(readFindings(empty), [], empty);
+  }
+  assert.deepEqual(readFindings('MUST 1 (closed): fixed'), [{ cls: 'MUST', n: 1, tag: 'closed', text: 'fixed' }]);
+  assert.deepEqual(readFindings('**MUST 1 (data loss):** x'), [{ cls: 'MUST', n: 1, tag: 'data loss', text: 'x' }]);
+  assert.deepEqual(readFindings('1. **MUST 2** \u2014 x'), [{ cls: 'MUST', n: 2, tag: null, text: 'x' }]);
+  assert.deepEqual(readFindings('MUST: feature.txt is wrong.'), [{ cls: 'MUST', n: null, tag: null, text: 'feature.txt is wrong.' }]);
+  assert.deepEqual(readFindings('SHOULD 1: the lock has no run record.\nNOTE 1: none.\n\nVERDICT: LAND').map((x) => x.cls), ['SHOULD']);
+  assert.deepEqual(readFindings(null), []);
 });
 
 test('a Lead REVIEW disputes findings: the same tip is re-reviewed with its reasons, then lands', T, () => {

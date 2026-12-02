@@ -50,7 +50,7 @@ While it runs, do not read partial output, re-run checks, or touch the worktree.
 When drive returns, run `jstack report <task>` and read the last build report it names. Then write at most five lines:
 1. A verdict word and what now works (or what stopped it).
 2. Calls waiting on the owner, each with the Lead's pick (the report's WAITING ON YOU).
-3. What was not verified, plus the builder's choices and open questions from its last report. A run can land with open questions; they are the owner's to see.
+3. What was not verified; the report's "review notes" and "MUSTs the Lead disputed or struck" (one clause each, merged where they repeat; skip notes that only confirm something works); the builder's choices and open questions from its last report. A run can land with these open; they are the owner's to see.
 4. Test files added and deleted, and any budget change.
 5. The records path, and `reflect?` if the report says so.
 

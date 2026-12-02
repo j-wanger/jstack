@@ -65,6 +65,7 @@ switch (mode) {
     process.exit(0);
   }
   case 'review-land': console.log('No MUST findings.\n\nVERDICT: LAND'); break;
+  case 'review-land-should': console.log('SHOULD 1: the temporary lock has no run record.\nNOTE 1: none.\n\nVERDICT: LAND'); break;
   case 'review-sendback': console.log('MUST: feature.txt is wrong.\n\nVERDICT: SEND-BACK'); break;
   case 'review-malformed': console.log('Looks fine to me, ship it.'); break;
   case 'review-conflict': console.log('VERDICT: SEND-BACK\nlooks ok\nVERDICT: LAND'); break;
