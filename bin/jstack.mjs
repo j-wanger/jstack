@@ -210,7 +210,9 @@ async function cmdDrive(ctx, o) {
             if (r.decision !== 'REVIEW') {
               // A Lead failure never blocks review; record it once per tip so it is not retried each pass.
               event(fresh.paths, 'pre-review-skipped', { tip: s.tip, problem: r.problem ?? `decision ${r.decision}` });
-              out(`drive: pre-review Lead unusable (${r.problem ?? r.decision}); reviewing without questions`);
+              out(r.decision
+                ? `drive: pre-review Lead decided ${r.decision}, which this stop does not carry out (its body is logged, not acted on); reviewing without questions`
+                : `drive: pre-review Lead unusable (${r.problem}); reviewing without questions`);
             }
           }
         }

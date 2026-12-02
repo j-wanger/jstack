@@ -48,7 +48,7 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 2. Find the cause by elimination. List candidate hypotheses and get runtime evidence that rules each out (logs, instrumentation, a narrower repro) until one survives. Don't guess. Trace the symptom back to the first place the system went wrong and fix it there.
 3. Ship the smallest change the evidence justifies. When evidence refutes a hypothesis, revert what it motivated.
 4. If the repro test is not yet in the repository, commit it before the fix so history shows it red then green; its commit carries `Origin:` naming the bug. If it is already on the base, drive's base check record already shows it failing: do not make an empty, placeholder or hook-bypassing commit to mark it red.
-5. Put the repro in the project's regular test suite (the files its test command runs) in the fix commit, under the same `Origin:`, and include the negative case the fix must not over-apply to.
+5. If the repro is not already in the files the project's test command runs, move it there in the fix commit, under the same `Origin:`. As part of that done-check test, cover the brief's Must preserve line: the case the fix must not over-apply to.
 6. Verify on the same surface as the repro. Unit tests show branch behaviour, not bug absence.
 7. Report: what was broken, root cause, fix, the failing-then-passing repro output verbatim.
 

@@ -72,6 +72,13 @@ switch (mode) {
   case 'review-detect': {
     // Reads the reviewed file in its disposable checkout: a representative defect check.
     const text = readFileSync('feature.txt', 'utf8');
+    if (text.includes('BUG')) {
+      // A kept repro, behind more test output than the kept-file limit.
+      mkdirSync('a-out', { recursive: true });
+      for (let i = 0; i < 60; i++) writeFileSync(path.join('a-out', `${String(i).padStart(2, '0')}.log`), 'out\n');
+      mkdirSync('jstack-repro', { recursive: true });
+      writeFileSync(path.join('jstack-repro', 'check.mjs'), "import { readFileSync } from 'node:fs';\nif (readFileSync('feature.txt', 'utf8').includes('BUG')) process.exit(1);\n");
+    }
     console.log(text.includes('BUG') ? 'MUST: feature.txt contains BUG (feature.txt:1).\n\nVERDICT: SEND-BACK' : 'No MUST.\n\nVERDICT: LAND');
     break;
   }
@@ -91,6 +98,16 @@ switch (mode) {
   }
   case 'review-chmod': { chmodSync('feature.txt', 0o755); console.log('VERDICT: LAND'); break; }
   case 'review-stash': { writeFileSync('scratch.txt', 'x\n'); g('stash', 'push', '-u', '-q'); console.log('VERDICT: LAND'); break; }
+  case 'review-foreign': {
+    // Stands in for the owner or another task working in the shared repository during the review.
+    const main = path.dirname(path.resolve(g('rev-parse', '--git-common-dir')));
+    writeFileSync(path.join(main, 'owner-scratch.txt'), 'x\n');
+    g('-C', main, 'stash', 'push', '-u', '-q');
+    g('-C', main, 'worktree', 'add', '-q', '--detach', path.join(state, 'other-worktree'), 'HEAD');
+    console.log('VERDICT: LAND');
+    break;
+  }
+  case 'review-worktree': { g('worktree', 'add', '-q', '--detach', path.join(state, 'reviewer-worktree'), 'HEAD'); console.log('VERDICT: LAND'); break; }
   case 'review-commit': { commit('feature.txt', 'reviewer commit\n', 'reviewer commit'); console.log('VERDICT: LAND'); break; }
   case 'review-artifacts': {
     // Normal test runs leave caches and output that are not part of the revision.
