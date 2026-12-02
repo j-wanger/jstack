@@ -21,6 +21,7 @@ Not every request is a run:
 - A question with no code change: answer it here, read-only, with citations. Start nothing.
 - Related fixes to one code path: keep them in one `/build`, with a done check for each fix, one build and one independent review.
 - Unrelated changes: write the ordered `/build` lines, each with its done check, and stop for the owner's go.
+- Order: a change that makes checks, suites or runs cheaper goes first, or inside task 1, and the plan says so. Every later task pays the cheaper cost. If you choose another order, state why in the plan.
 
 Write one line: the goal and its done check, quoting the owner's words.
 - Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run.
