@@ -426,6 +426,9 @@ test('untracked test artifacts in the review checkout do not invalidate a clean 
   const end = JSON.parse(readFileSync(path.join(f.taskDir, 'runs', '002-review', 'end.json'), 'utf8'));
   assert.equal(end.reviewCheckout.matches, true);
   assert.ok(end.reviewCheckout.untracked.includes('test-output.log'));
+  // the reviewer's files survive checkout removal
+  assert.ok(end.evidence.includes('test-output.log'));
+  assert.equal(readFileSync(path.join(f.taskDir, 'runs', '002-review', 'evidence', 'test-output.log'), 'utf8'), 'ok\n');
   assert.equal(f.status().state, 'accepted');
   assert.equal(f.nana('integrate', 't1').code, 0);
 });
