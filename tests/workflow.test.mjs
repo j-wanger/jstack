@@ -72,6 +72,39 @@ test('builder PARTIAL or no verdict: drive runs a read-only Lead; a PARK stops t
   }
 });
 
+const THREAT_BRIEF = '# Add feature\n\n## Purpose\nAdd feature.txt.\n\n## Acceptance\n- feature.txt exists and has no BUG.\n\n## Threat model\n- Harms: feature.txt half-written.\n';
+
+test('pre-review: with a Threat model, a fresh Lead reads the diff and its questions reach the first review', T, () => {
+  const f = fixture(['build-ok', 'review-land'], { brief: THREAT_BRIEF, lead: ['questions'] });
+  const d = f.nana('drive', 't1');
+  assert.equal(d.code, 0, d.all);
+  const lead = f.leadCalls();
+  assert.equal(lead.length, 1, d.all);
+  assert.match(lead[0].args[1], /pre-review/);
+  const prompt = readFileSync(path.join(f.taskDir, 'runs', '002-review', 'review-prompt.md'), 'utf8');
+  assert.match(prompt, /Questions from the Lead/);
+  assert.match(prompt, /Q1:/);
+  assert.equal(f.status().state, 'integrated');
+  const rep = f.nana('report', 't1');
+  assert.match(rep.out, /pre-review 1/);
+});
+
+test('pre-review: a PARK stops before review, is not re-asked, and an answer lets the next Lead run', T, () => {
+  const f = fixture(['build-ok', 'review-land'], { brief: THREAT_BRIEF, lead: ['park', 'questions'] });
+  const reviews = () => readdirSync(path.join(f.taskDir, 'runs')).filter((n) => n.endsWith('review'));
+  const d = f.nana('drive', 't1');
+  assert.match(d.out, /decided PARK at pre-review/, d.all);
+  assert.equal(reviews().length, 0);
+  const again = f.nana('drive', 't1');
+  assert.match(again.out, /parked this run at pre-review/, again.all);
+  assert.equal(f.leadCalls().length, 1);
+  assert.equal(reviews().length, 0);
+  assert.equal(f.nana('answer', 't1', 'yes').code, 0);
+  const third = f.nana('drive', 't1');
+  assert.equal(f.leadCalls().length, 2, third.all);
+  assert.equal(f.status().state, 'integrated');
+});
+
 test('non-zero exit with DONE text, empty output, uncommitted result are not success', T, () => {
   let f = fixture(['exit-nonzero']);
   f.nana('build', 't1', '--wait');

@@ -2,14 +2,14 @@
 // jstack — build tool: brief -> pi builder -> project checks -> independent review -> local integration.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import * as path from 'node:path';
-import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, now, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, recover, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksHash, runChecks } from '../lib/checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
-import { DEFAULT_LEAD, answer, runLead, standingCall, stopFor } from '../lib/lead.mjs';
+import { DEFAULT_LEAD, answer, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
 import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { runAgent } from '../lib/agent.mjs';
@@ -188,6 +188,32 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'ready-for-review') {
         if (!s.acceptance?.checks) { const r = await runChecks(fresh); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
+        // Pre-review stop: before the first review, a fresh Lead reads the diff and writes questions
+        // for the reviewer about the mechanisms the builder chose. Only when the brief has a Threat
+        // model to tie them to. A first review reached through a Lead REVIEW at builder-stopped
+        // goes through the stop branch below and gets no pre-review questions; that is accepted.
+        // mergeLocked is never set on this path (only in base-moved).
+        const firstRound = !listRuns(fresh.paths).some((r) => r.name.endsWith('review') && r.end?.outcome === 'completed');
+        if (firstRound && /^##\s*Threat model/mi.test(readFileSync(fresh.paths.brief, 'utf8'))) {
+          const standing = standingCall(fresh.paths, s.tip, 'pre-review', s.baseHead);
+          if (standing) {
+            stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
+            return out(standing.body);
+          }
+          const asked = readDecisions(fresh.paths).some((d) => d.by === 'lead' && d.stop === 'pre-review' && d.tip === s.tip && d.decision === 'REVIEW');
+          const skipped = readJsonl(fresh.paths.events).some((e) => e.kind === 'pre-review-skipped' && e.tip === s.tip);
+          if (!asked && !skipped) {
+            out(`drive: pre-review at ${s.tip.slice(0, 12)} — running a fresh Lead for reviewer questions`);
+            const diff = git(fresh.record.worktree, ['diff', `${fresh.record.baseRev}..${s.tip}`]).slice(0, 40000);
+            const r = await runLead(fresh, { kind: 'pre-review', run: s.tip, output: diff }, s);
+            if (r.decision === 'PARK' || r.decision === 'STOP') { stopped(`the Lead decided ${r.decision} at pre-review`); return out(r.body); }
+            if (r.decision !== 'REVIEW') {
+              // A Lead failure never blocks review; record it once per tip so it is not retried each pass.
+              event(fresh.paths, 'pre-review-skipped', { tip: s.tip, problem: r.problem ?? `decision ${r.decision}` });
+              out(`drive: pre-review Lead unusable (${r.problem ?? r.decision}); reviewing without questions`);
+            }
+          }
+        }
         startReview(fresh); continue;
       }
       const checksOnly = s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');

@@ -40,13 +40,14 @@ Anything else a reviewer or builder suggests becomes a one-line note for /reflec
 - **Second miss on one requirement.** Do not patch the next case. Name the shared cause, list the cases it covers, and choose a class fix, a new approach, or STOP.
 - **Builder PARTIAL, BLOCKED or no verdict.** Answer its questions from the brief and the log, make the reversible choice yourself, and BUILD with the answer. PARK only for a level-A item.
 - **base-conflict.** The new base conflicts with the reviewed task tip; the output names the conflicting paths. Nothing was merged or landed. BUILD with a bounded conflict-resolution instruction (commit the base merge and resolve those paths, then checks and review), or PARK/STOP if the brief cannot settle it. REVIEW is refused at this stop because it cannot resolve a base conflict. Never discard either side silently.
+- **pre-review.** The build is done and the checks pass; the stop output is the diff. Write 2-5 questions for the reviewer about the riskiest mechanism this diff actually uses (a two-step update, a lock path, an interrupt between steps, ignored or untracked files, a concurrent writer), each tied to a harm in the brief's threat model. Name each change the brief did not ask for and ask whether it is needed or harmful. Do not answer the questions, propose fixes, or waive any harm in advance. Decide REVIEW, or PARK if the diff performs a level-A action.
 - **Build failed, stalled or hit its ceiling.** Read its report and the worktree. BUILD with a diagnosis and a narrower instruction, or STOP if another attempt would repeat the failure.
 
 ## Output
 
 Write the body first:
 - BUILD: the message for the next build, addressed to the builder. It replaces the review text: the builder sees only what you write. List the fixes, then one line per struck or disputed item with its reason.
-- REVIEW: your reasons for each disputed MUST, addressed to the reviewer.
+- REVIEW: your reasons for each disputed MUST, addressed to the reviewer; at pre-review, the questions, addressed to the reviewer.
 - PARK: the question for the owner, your pick, the evidence (file:line or record path), and what happens if they pick otherwise.
 - STOP: why another build would not help, and what was learned.
 

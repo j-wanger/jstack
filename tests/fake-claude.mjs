@@ -17,6 +17,7 @@ const out = {
   build: 'FIX: remove BUG from feature.txt (feature.txt:1).\nSTRIKE: the suggested regression suite has no origin under the machinery rule.\nBasis: brief acceptance; machinery rule.\nDECISION: BUILD',
   review: 'DISPUTE MUST 1: the input it needs cannot occur in this project.\nBasis: brief scope.\nDECISION: REVIEW',
   park: 'Question for the owner: may the change delete files outside the worktree?\nPick: no.\nBasis: level A (delete outside the worktree).\nDECISION: PARK',
+  questions: 'Q1: Can an interrupt between the two writes leave feature.txt half-written?\nBasis: brief threat model.\nDECISION: REVIEW',
   garbage: 'Looks fine to me.',
 }[mode];
 console.log(out);
