@@ -24,7 +24,9 @@ Flow: build → checks → review → local land. If the base moves under a revi
 2. `jstack drive` builds, runs the declared checks at the exact tip (failures go straight back to the builder), and gets an independent review of the exact tip.
 3. At each judgment stop the runner starts a fresh Lead. The stops are SEND-BACK, a builder that ends PARTIAL, BLOCKED or with no verdict, and a failed or stalled build. The Lead's last line is `BUILD`, `REVIEW`, `PARK` or `STOP`, and drive carries it out. A BUILD message replaces the review text. A REVIEW re-reviews the same tip along with the Lead's dispute. A PARK waits for `jstack answer`.
 4. Accepted (LAND at the tip plus passing checks at the tip) → local fast-forward, unless `--no-land`. It never pushes.
-5. `jstack report` → the Front's five-line report. It ends with `reflect?` when you corrected the run or it stopped without acceptance.
+5. Whenever `jstack drive` returns (landed, stopped, parked, or failed), it writes `<records>/<project>/<task>/SUMMARY.md`. `jstack report` refreshes it and prints its path (`--json` includes `summary`). The Front points you there in its five-line report, ending with `reflect?` when you corrected the run or it stopped without acceptance.
+
+`SUMMARY.md` is the one place to see the outcome, **What changed** (commits, files, builder summaries), **How it was checked** (declared commands, results, revision, duration, review probes and code-only answers, Lead calls), and **What is still risky** (review notes, set-aside MUSTs, builder omissions/questions, outside-builder commits, budget changes, and missing evidence). Historical reviews are labeled separately; computed-merge review coverage names the actual reviewed revision. Missing records never imply verification. The file is a view of records and git, never an input to acceptance or any runner decision. It lives outside check/review checkouts; a write failure is reported without replacing drive's stop message. Independent review and declared checks are unchanged.
 
 ## Level A: always the owner's
 

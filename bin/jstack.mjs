@@ -12,6 +12,7 @@ import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
 import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
+import { writeSummary } from '../lib/summary.mjs';
 import { runAgent } from '../lib/agent.mjs';
 
 const USAGE = `usage: jstack <command> [options]
@@ -284,6 +285,17 @@ async function cmdDrive(ctx, o) {
   out('drive: step limit reached');
 }
 
+function publishSummary(ctx, print = true) {
+  try {
+    const file = writeSummary(ctxOf(`${ctx.record.project}/${ctx.record.id}`));
+    if (print) out(`summary: ${file}`);
+    return file;
+  } catch (error) {
+    process.stderr.write(`jstack: summary not written: ${error.message}\n`);
+    return null;
+  }
+}
+
 async function main() {
   const [cmd, ...argv] = process.argv.slice(2);
   switch (cmd) {
@@ -316,7 +328,12 @@ async function main() {
       process.exitCode = r.pass ? 0 : 1;
       return;
     }
-    case 'drive': { const o = parse(argv, { integrate: 'bool', 'no-land': 'bool', 'timeout-secs': 'str' }); return cmdDrive(ctxOf(o._[0]), o); }
+    case 'drive': {
+      const o = parse(argv, { integrate: 'bool', 'no-land': 'bool', 'timeout-secs': 'str' });
+      const ctx = ctxOf(o._[0]);
+      try { return await cmdDrive(ctx, o); }
+      finally { publishSummary(ctx); }
+    }
     case 'answer': {
       const o = parse(argv, {});
       answer(ctxOf(o._[0]), o._.slice(1).join(' '));
@@ -324,8 +341,10 @@ async function main() {
     }
     case 'report': {
       const o = parse(argv, { json: 'bool' });
-      const r = report(ctxOf(o._[0]));
-      return out(o.json ? JSON.stringify(r, null, 2) : formatReport(r));
+      const ctx = ctxOf(o._[0]);
+      const summary = publishSummary(ctx, false);
+      const r = report(ctx);
+      return out(o.json ? JSON.stringify({ ...r, summary }, null, 2) : `${formatReport(r)}\n  summary: ${summary ?? 'not written (see warning)'}`);
     }
     case 'agent': {
       const o = parse(argv, { model: 'str', mode: 'str', cwd: 'str', prompt: 'str', 'prompt-file': 'str', 'system-file': 'str', out: 'str', 'max-secs': 'str', 'stall-secs': 'str' });

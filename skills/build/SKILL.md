@@ -47,12 +47,12 @@ While it runs, do not read partial output, re-run checks, or touch the worktree.
 
 ## 4. Report
 
-When drive returns, run `jstack report <task>` and read the last build report it names. Then write at most five lines:
+When drive returns, run `jstack report <task>` and read the `SUMMARY.md` it names. This records-derived view holds what changed, how it was checked, and what is still risky, including the builder's report and open questions. Then write at most five lines:
 1. A verdict word and what now works (or what stopped it).
 2. Calls waiting on the owner, each with the Lead's pick (the report's WAITING ON YOU).
 3. What was not verified; the report's "review notes" and "MUSTs the Lead disputed or struck" (one clause each, merged where they repeat; skip notes that only confirm something works); the builder's choices and open questions from its last report. A run can land with these open; they are the owner's to see.
 4. Test files added and deleted, and any budget change.
-5. The records path, and `reflect?` if the report says so.
+5. The `SUMMARY.md` path (the owner's one place for the evidence and risks), and `reflect?` if the report says so.
 
 If the owner answers a parked call, record their words verbatim with `jstack answer <task> "<their words>"`, then drive again. If the owner raises a limit, run `jstack budget <task> --max-builds N --reason "owner <date>: <their words>"`.
 
