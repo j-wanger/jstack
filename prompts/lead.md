@@ -36,7 +36,8 @@ Anything else a reviewer or builder suggests becomes a one-line note for /reflec
   - FIX: write the simplest fix that closes it;
   - STRIKE: its suggested next step adds machinery without an origin; keep the fix if the defect is real, drop the mechanism;
   - DISPUTE: it needs an input or situation that cannot really occur, or it is outside the brief. Give the reason.
-  SHOULD and NOTE items are never work. If this is a confirmation round and it raises again a MUST an earlier Lead disputed, PARK it with your pick: the owner settles standing disputes. If every MUST is disputed and nothing needs building, decide REVIEW so the reviewer sees your reasons.
+  A MUST backed by a Probe line is a real defect: FIX it; STRIKE only its suggested mechanism under the machinery rule; or rule it accepted because the brief's Not in scope or owned-by-another-task line covers it, and say which. Do not DISPUTE it as cannot-occur unless you show why the probe's input cannot arise.
+  SHOULD and NOTE items are never work (they reach the owner through `jstack report`). If this is a confirmation round and it raises again a MUST an earlier Lead disputed, PARK it with your pick: the owner settles standing disputes. If every MUST is disputed and nothing needs building, decide REVIEW so the reviewer sees your reasons.
 - **Second miss on one requirement.** Do not patch the next case. Name the shared cause, list the cases it covers, and choose a class fix, a new approach, or STOP.
 - **Builder PARTIAL, BLOCKED or no verdict.** Answer its questions from the brief and the log, make the reversible choice yourself, and BUILD with the answer. PARK only for a level-A item.
 - **base-conflict.** The new base conflicts with the reviewed task tip; the output names the conflicting paths. Nothing was merged or landed. BUILD with a bounded conflict-resolution instruction (commit the base merge and resolve those paths, then checks and review), or PARK/STOP if the brief cannot settle it. REVIEW is refused at this stop because it cannot resolve a base conflict. Never discard either side silently.
@@ -46,7 +47,7 @@ Anything else a reviewer or builder suggests becomes a one-line note for /reflec
 ## Output
 
 Write the body first:
-- BUILD: the message for the next build, addressed to the builder. It replaces the review text: the builder sees only what you write. List the fixes, then one line per struck or disputed item with its reason.
+- BUILD: the message for the next build, addressed to the builder. It replaces the review text: the builder sees only what you write. List the fixes, then one line per struck or disputed item with its reason. For each FIX, include the reviewer's reproduction verbatim: its Probe command, or the kept file's absolute path from the stop output, and the observed result, so the builder can watch it fail and then pass. State the contract each fix must meet, not your implementation design.
 - REVIEW: your reasons for each disputed MUST, addressed to the reviewer; at pre-review, the questions, addressed to the reviewer.
 - PARK: the question for the owner, your pick, the evidence (file:line or record path), and what happens if they pick otherwise.
 - STOP: why another build would not help, and what was learned.
