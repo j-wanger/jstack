@@ -377,6 +377,16 @@ test('a LAND from a review checkout that no longer matches the revision is not a
   }
 });
 
+test('a LAND from a reviewer that changed the shared repository (stash) is not accepted', T, () => {
+  const f = fixture(['build-ok', 'review-stash']);
+  f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  const end = JSON.parse(readFileSync(path.join(f.taskDir, 'runs', '002-review', 'end.json'), 'utf8'));
+  assert.equal(end.verdict, null);
+  assert.match(end.verdictProblem, /shared repository \(stash\)/);
+  assert.equal(end.reviewCheckout.matches, false);
+  assert.notEqual(f.status().state, 'accepted');
+});
+
 test('untracked test artifacts in the review checkout do not invalidate a clean review', T, () => {
   const f = fixture(['build-ok', 'review-artifacts']);
   f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');

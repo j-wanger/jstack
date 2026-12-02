@@ -90,6 +90,7 @@ switch (mode) {
     break;
   }
   case 'review-chmod': { chmodSync('feature.txt', 0o755); console.log('VERDICT: LAND'); break; }
+  case 'review-stash': { writeFileSync('scratch.txt', 'x\n'); g('stash', 'push', '-u', '-q'); console.log('VERDICT: LAND'); break; }
   case 'review-commit': { commit('feature.txt', 'reviewer commit\n', 'reviewer commit'); console.log('VERDICT: LAND'); break; }
   case 'review-artifacts': {
     // Normal test runs leave caches and output that are not part of the revision.
