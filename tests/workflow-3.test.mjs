@@ -26,7 +26,7 @@ test('pre-review: with a Threat model, a fresh Lead reads the diff and its quest
   assert.match(prompt, /at least one negative case: a realistic input the change must not alter/);
   const args = lead[0].args;
   const system = readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
-  assert.match(system, /Tie each question to a realistic, off-fixture input/);
+  assert.match(system, /tie it to a realistic, off-fixture input/);
   assert.match(system, /For each FIX, also name at least one negative case/);
   assert.equal(f.status().state, 'integrated');
   const rep = f.nana('report', 't1');

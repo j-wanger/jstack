@@ -129,6 +129,22 @@ test('a review whose checkout fails is an infrastructure failure: not counted, n
   assert.equal(f.calls().length, 2);
 });
 
+// Origin: review of CAUSAL-RUN4 fixes. The review checkout runs no hooks: with core.hooksPath in the
+// tree (husky style), a builder commit could otherwise make every review checkout fail, uncounted.
+test('the review checkout runs no repository hooks', T, () => {
+  const f = fixture(['build-ok', 'review-land']);
+  const hooks = path.join(f.root, 'hooks');
+  mkdirSync(hooks);
+  writeFileSync(path.join(hooks, 'post-checkout'), '#!/bin/sh\necho "hook refused" >&2\nexit 1\n');
+  chmodSync(path.join(hooks, 'post-checkout'), 0o755);
+  assert.equal(f.nana('build', 't1', '--wait').code, 0);
+  f.g('config', 'core.hooksPath', hooks);
+  const r = f.nana('review', 't1', '--wait');
+  assert.equal(r.code, 0, r.all);
+  const end = JSON.parse(readFileSync(path.join(f.taskDir, 'runs', '002-review', 'end.json'), 'utf8'));
+  assert.equal(end.outcome, 'completed', JSON.stringify(end));
+});
+
 test('a reviewer that fails to launch is an infrastructure failure, not a review that did not complete', T, () => {
   const f = fixture(['build-ok', 'review-land']);
   assert.equal(f.nana('build', 't1', '--wait').code, 0);
