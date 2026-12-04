@@ -9,7 +9,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 1. Restate the goal in one line with its done check, quoting the owner's words. **Wait for the owner's OK on that line.** A wrong goal wastes the whole run. An OK on a plan table that lists the line counts.
 2. Trace the affected subsystem: read the entry points and the state the change touches. Read; do not plan in the brief what the builder can discover.
 3. Name the data shape before any code: the types or records, and one owner for each piece of state. Prefer a state machine to scattered booleans, a table to branching, a typed model to repeated shape assumptions.
-4. Fill the template below. Declare each done check with `--done "<cmd>"` (repeatable), then the project's suite with `--check`. Every done check must fail at the base, or it proves nothing; drive checks this before the first build. Without `--done`, the first `--check` remains the done check.
+4. Fill the template below. Declare each done check with `--done "<cmd>"` (repeatable), then the project's suite with `--check`. Every done check must fail at the base, or it proves nothing; drive checks this before the first build. Without `--done`, the first `--check` remains the done check. A done check runs its expensive producer (a replay, a build, a pipeline run) once and asserts everything on that one output. A repeat-run assertion, such as determinism, is a separate check or belongs in the suite. Done checks carried forward from earlier tasks share the same run.
 
 ## Brief template
 
@@ -20,7 +20,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 <verbatim>
 
 ## Done check
-- <command or real-surface run that proves the goal> (declared as a check)
+- <command or real-surface run that proves the goal> (declared as a check; one run of its expensive producer)
 
 ## Data shape
 - <types / records; one owner per piece of state>
