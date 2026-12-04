@@ -17,18 +17,19 @@ test('a commit-nudge build that commits nothing does not use a build slot; the b
   assert.match(f.nana('report', 't1').out, /budget used: builds 2\/2 \(nudge build 002-build committed nothing; not counted\)/);
 });
 
-test('the nudge exemption applies once per task, only to an ended nudge build with no commit', () => {
-  const b = (name, run, end) => ({ name, run, end });
+test('the nudge exemption applies once per task, only to a completed nudge build with no commit', () => {
+  const b = (name, run, end) => ({ name, run, end: end && { outcome: 'completed', ...end } });
   const list = [
     b('001-build', {}, { commits: [] }), // an ordinary build with no commit still counts
-    b('002-review', {}, { outcome: 'completed' }),
+    b('002-review', {}, {}),
     b('003-build', { nudge: true }, { commits: ['a1'] }), // a nudge that committed counts
-    b('004-build', { nudge: true }, { commits: [] }), // exempt
-    b('005-build', { nudge: true }, { commits: [] }), // a second empty nudge counts
-    b('006-build', { nudge: true }, undefined), // not ended: counts
+    b('004-build', { nudge: true }, { outcome: 'stalled', commits: [] }), // a failed or stalled nudge counts
+    b('005-build', { nudge: true }, { commits: [] }), // exempt
+    b('006-build', { nudge: true }, { commits: [] }), // a second empty nudge counts
+    b('007-build', { nudge: true }, undefined), // not ended: counts
   ];
-  assert.deepEqual(runs.buildsUsed(list), { used: 4, nudgeExempt: '004-build' });
-  assert.deepEqual(runs.buildsUsed(list.slice(0, 3)), { used: 2, nudgeExempt: null });
+  assert.deepEqual(runs.buildsUsed(list), { used: 5, nudgeExempt: '005-build' });
+  assert.deepEqual(runs.buildsUsed(list.slice(0, 4)), { used: 3, nudgeExempt: null });
 });
 
 test('drive nudges even when the dirty build used the last slot', T, () => {
