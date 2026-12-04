@@ -69,3 +69,14 @@ test('drive runs the base checks again when a done-check file outside the worktr
   assert.match(d.out, /already passes at base/, d.all);
   assert.equal(f.calls().length, 0, 'a stale gate failure does not start a build');
 });
+
+test('drive does not reuse the gate record once the worktree is dirty', T, () => {
+  const c = counted();
+  const f = fixture(['build-ok', 'review-land'], { checks: [c.check, 'test -f README.md'], extra: ['--playbook', 'feature'] });
+  assert.equal(f.nana('gate', 't1').code, 0);
+  writeFileSync(path.join(f.worktree, 'stray.txt'), 'x\n');
+  const d = f.nana('drive', 't1');
+  assert.doesNotMatch(d.out, /reused from `jstack gate`/, d.all);
+  assert.match(d.all, /uncommitted changes/, d.all);
+  assert.equal(f.calls().length, 0);
+});
