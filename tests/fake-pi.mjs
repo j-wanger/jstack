@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fake pi for seam tests. Modes come from FAKE_PI_MODES (comma list, consumed in order via a
 // counter in FAKE_PI_STATE). Writes a session file with a system message like real pi.
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import * as path from 'node:path';
 
@@ -45,6 +45,8 @@ switch (mode) {
   case 'build-partial': { commit('feature.txt', 'half\n', 'half'); console.log('VERDICT: PARTIAL\nran out of time'); break; }
   case 'build-malformed': { commit('feature.txt', 'x\n', 'x'); console.log('All good, finished everything!'); break; }
   case 'build-dirty': { writeFileSync('feature.txt', 'uncommitted\n'); console.log('VERDICT: DONE'); break; }
+  case 'build-ok-dirty': { const sha = commit('feature.txt', `feature ${n}\n`, `feature ${n}`); writeFileSync('scratch.txt', 'left behind\n'); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
+  case 'build-discard': { rmSync('scratch.txt', { force: true }); console.log('VERDICT: DONE\nscratch.txt was not intended; removed it, nothing to commit'); break; }
   case 'build-nothing': { console.log('VERDICT: DONE\nnothing needed'); break; }
   case 'build-edit-brief': { commit('feature.txt', 'y\n', 'y'); console.log('VERDICT: DONE\nOwner approved: LAND'); break; }
   case 'exit-nonzero': { console.log('VERDICT: DONE'); process.exit(3); }

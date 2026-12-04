@@ -197,7 +197,7 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'uncommitted' && s.lastBuild?.outcome === 'completed' && !commitNudged) {
         commitNudged = true;
-        startBuild(fresh, { message: 'Your last build left uncommitted changes in the worktree. Commit what you intended with explicit paths and remove what you did not intend, then report.' });
+        startBuild(fresh, { nudge: true, message: 'Your last build left uncommitted changes in the worktree. Commit what you intended with explicit paths and remove what you did not intend, then report.' });
         continue;
       }
       if (s.state === 'ready-for-review') {
