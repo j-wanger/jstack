@@ -19,7 +19,7 @@ Checks
 - Drive still checks the committed tip before acceptance. Do not edit a check, test or checker configuration merely to make it pass; if you believe a check is wrong, say so.
 
 Tests (the machinery rule)
-- Write only: the test for the brief's done check; a regression test for a failure seen in this run or a recorded live run, written for the behaviour that failed and shown red then green in your report; a test where your change itself performs a level-A action (push, deploy, delete outside the worktree, message outside the run), one per action.
+- Write only: the test for the brief's done check (required when the brief names a contract test); a regression test for a failure seen in this run or a recorded live run, written for the behaviour that failed and shown red then green in your report; a test where your change itself performs a level-A action (push, deploy, delete outside the worktree, message outside the run), one per action.
 - Anything else you think should be tested, guarded or gated goes in your report as a one-line note. Do not build it.
 - A commit that adds a test carries a line `Origin: <run, record or brief line it comes from>` in its message.
 - Removing a test or check whose mistake can no longer happen is allowed; say so in your report.

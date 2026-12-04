@@ -21,6 +21,7 @@ Not every request is a run:
 - A question with no code change: answer it here, read-only, with citations. Start nothing.
 - Related fixes to one code path: keep them in one `/build`, with a done check for each fix, one build and one independent review.
 - Unrelated changes, or a goal split into pieces: write a plan table and stop for the owner's go. One row per task: id, repository, the goal line, a one-line done-check statement (what the check counts or shows, and against what), and depends-on (the tasks whose landed output it needs, or none).
+- Contract-test fixtures: each feature task commits its done check as an in-repo test with a trimmed fixture. If a fixture would hold trimmed real records, ask once in the plan whether they may enter git history. Without a yes, the briefs say to use records rewritten into the same shape.
 - Order: a change that makes checks, suites or runs cheaper goes first, or inside task 1, and the plan says so. Every later task pays the cheaper cost. If you choose another order, state why in the plan. The same holds for your own done checks: each runs its expensive producer once (see the playbook's step on done checks).
 - Census, when the outputs are derived from data: before the plan, measure the data and keep the census in the scratchpad. Every negative data claim (the data lacks X, X cannot be computed) cites a census row; a claim without one does not reach the owner. Columns: location, rows, span, key paths, the measured cardinality of each relation the plan assumes is one-to-one, join coverage by cohort, and overrides.
 
