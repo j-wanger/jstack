@@ -49,7 +49,7 @@ Do not run the done checks at the base yourself. Run `jstack gate <task>` once a
 
 Then run `jstack drive <task>` (add `--no-land` if the request said so) with the Bash tool in the background, and tell the owner it is running. You are notified when it returns. `jstack status <task>` shows progress at any time.
 
-With a plan table, separate tasks may run at once. Start every task whose depends-on tasks have integrated and whose repository has no unintegrated task: at most one unintegrated task per repository. Run one background drive per task. When a notification arrives, report that task alone (section 4), then start the tasks it unblocked. Write each task's done-check script with its brief; it must do what the approved statement says.
+With a plan table, separate tasks may run at once. Start every task whose depends-on tasks have integrated and whose repository has no unintegrated task: at most one unintegrated task per repository. Unintegrated means started and not yet landed; a task you have reported as stopped, base-gated or no-land and will not drive again does not count. Tasks that depend on a no-land task wait for the owner. Run one background drive per task. When a notification arrives, report that task alone (section 4), then start the tasks it unblocked. Write each task's done-check script with its brief; it must do what the approved statement says.
 
 Build fixtures and replays for a done check in a throwaway copy, `git -C <repo> archive <rev> | tar -x -C <scratch dir>`, with any data path pointing at the main checkout's data. Never in the main checkout, which land fast-forwards, and never with `git worktree add`, which writes into the owner's repository.
 
