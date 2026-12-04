@@ -26,8 +26,9 @@ Not every request is a run:
 - Census, when the outputs are derived from data: before the plan, measure the data and keep the census in the scratchpad. Every negative data claim (the data lacks X, X cannot be computed) cites a census row; a claim without one does not reach the owner. Columns: location, rows, span, key paths, the measured cardinality of each relation the plan assumes is one-to-one, join coverage by cohort, and overrides.
 
 Write one line: the goal and its done check, quoting the owner's words.
-- Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run. One OK on a plan table is the OK for every line it lists. A task not in the approved table needs a new OK, except a bug-fix task you start for a post-land finding that contradicts an approved plan line or the owner's words. Changing a done-check statement after the OK is level A.
+- Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run. Changing a done-check statement after the OK is level A.
 - Bug fix, refactor: echo the line and go on.
+- Plan table, any playbook: one OK on the table is the OK for every line it lists. A task not in the approved table needs a new OK, except a bug-fix task you start for a post-land finding that contradicts an approved plan line or the owner's words.
 
 ## 2. Brief
 
