@@ -21,7 +21,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 
 ## Done check
 - <command or real-surface run that proves the goal> (declared as a check; one run of its expensive producer)
-- Oracle, when the output is derived from data (else omit): count against the source of record, never through the join or mapping the change itself uses. For outputs that map source records to entities, check identity both ways: each output entity comes from exactly one source record, and each in-scope source record appears exactly once. For an aggregate (a total, a per-period sum, a rollup), recount it from the source of record. Give one real case for each precedence or fallback branch.
+- Oracle, when the output is derived from data (else omit): count against the source of record, never through the join or mapping the change itself uses. For outputs that map source records to entities, check identity both ways: each output entity comes from exactly one source record, and each in-scope source record appears exactly once. For an aggregate (a total, a sum per group, a rollup), recount it from the source of record. Give one real case for each precedence or fallback branch.
 - Contract test, unless the done check is already an in-repo test (else omit): <in-repo test path> runs the done check's assertions, on a trimmed fixture (about 200 KB) when it reads data. Real records in it: <the owner's yes for this plan, or records rewritten into the same shape>
 - Screens: <for a change to a screen, a folder under the OS temp folder (for example `/tmp/jstack-screens/<task id>/`) where the builder saves one screenshot of each changed screen; else omit>
 
