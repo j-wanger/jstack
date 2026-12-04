@@ -51,7 +51,7 @@ Then run `jstack drive <task>` (add `--no-land` if the request said so) with the
 
 With a plan table, separate tasks may run at once. Start every task whose depends-on tasks have integrated and whose repository has no unintegrated task: at most one unintegrated task per repository. Unintegrated means started and not yet landed; a task you have reported as stopped, base-gated or no-land and will not drive again does not count. Tasks that depend on a no-land task wait for the owner. Run one background drive per task. When a notification arrives, report that task alone (section 4), then start the tasks it unblocked. Write each task's done-check script with its brief; it must do what the approved statement says.
 
-Build fixtures and replays for a done check in a throwaway copy, `git -C <repo> archive <rev> | tar -x -C <scratch dir>`, with any data path pointing at the main checkout's data. Never in the main checkout, which land fast-forwards, and never with `git worktree add`, which writes into the owner's repository.
+Build fixtures and replays for a done check in a throwaway copy, `git -C <repo> archive <rev> | tar -x -C <scratch dir>`, with a copy of any data it reads from the main checkout. Link that data instead only when the producer writes to a separate output path; a link is not read-only, and a write through it overwrites the owner's data. Never in the main checkout, which land fast-forwards, and never with `git worktree add`, which writes into the owner's repository.
 
 While a task runs, do not read its partial output, re-run its checks, or touch its worktree.
 
@@ -61,7 +61,7 @@ When drive returns, run `jstack report <task>` and read the `SUMMARY.md` it name
 
 If the task landed, check its output before you report. Read main's published output from a scratch copy, never another task's worktree. Check identity, coverage and any absence claims against the source of record. Then triage this task's SHOULD and NOTE items from `SUMMARY.md`: which ones the owner would see. A finding that contradicts an approved plan line or the owner's words may become a bug-fix task you start. List every other finding for the owner's OK. This check holds back only the briefs that depend on the landed output; other tasks go on.
 
-If the repository's main checkout holds ignored inputs beyond caches (data, local config), also run the project suite once in the owner's layout. Make a throwaway copy of the landed tip with `git -C <repo> archive <tip> | tar -x -C <scratch dir>`, link those ignored inputs into it read-only, and run the suite there. Drive's normal suite run stays; this adds to it. A failure goes in line 1.
+If the repository's main checkout holds ignored inputs beyond caches (data, local config), also run the project suite once in the owner's layout. Make a throwaway copy of the landed tip with `git -C <repo> archive <tip> | tar -x -C <scratch dir>`, copy those ignored inputs into it, and run the suite there. Link them instead only when the suite writes to a separate output path; a write through a link overwrites the owner's data. Drive's normal suite run stays; this adds to it. A failure goes in line 1.
 
 Then write at most five lines:
 1. A verdict word and what now works (or what stopped it).
