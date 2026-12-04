@@ -45,6 +45,8 @@ Declare each done check with repeatable `--done` (a repro for each bug fix, a pi
 
 Before the first build, drive runs the checks at the base and stops if the playbook's prerequisites fail: every feature or bug-fix done check must fail there (or it proves nothing), every refactor pin must pass, and the suite must pass. If it stops there, read the check log: a done check can also fail for the wrong reason (a missing file or command). Report and fix the brief; do not work around it.
 
+Do not run the done checks at the base yourself. Run `jstack gate <task>` once after start: it runs the base checks and prints each done check's exit and log tail, and drive reuses that result. Read each tail. If a done check fails for the wrong reason, fix the check and start a new task id.
+
 Then run `jstack drive <task>` (add `--no-land` if the request said so) with the Bash tool in the background, and tell the owner it is running. You are notified when it returns. `jstack status <task>` shows progress at any time.
 
 With a plan table, separate tasks may run at once. Start every task whose depends-on tasks have integrated and whose repository has no unintegrated task: at most one unintegrated task per repository. Run one background drive per task. When a notification arrives, report that task alone (section 4), then start the tasks it unblocked. Write each task's done-check script with its brief; it must do what the approved statement says.
