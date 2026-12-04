@@ -9,7 +9,7 @@ Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Laure
 1. Restate the target structure and why in one line, quoting the owner's words. Echo it and go on.
 2. Name the behaviour contract: what callers observe that must not change, and the pin that captures it (an existing suite, a characterization test, a snapshot, or an equivalence script). Type check and lint are not a pin.
 3. Name the target shape: module layout, types, call graph as if built today.
-4. Fill the template. Declare each pin as a done check with repeatable `--done "<cmd>"`, and the suite with `--check`. Every pin must exist and pass at the base; drive refuses to build otherwise. Without `--done`, the first `--check` remains the pin. An area with no pin gets its characterization test as its own task first (a feature whose done check is "the pin exists and passes").
+4. Fill the template. Declare each pin as a done check with repeatable `--done "<cmd>"`, and the suite with `--check`. Every pin must exist and pass at the base; drive refuses to build otherwise. Without `--done`, the first `--check` remains the pin. Pass `--trace <dir>` or `--no-data "<why>"` to `jstack start`; a refactor whose only output claim is "unchanged" has an empty trace. An area with no pin gets its characterization test as its own task first (a feature whose done check is "the pin exists and passes").
 
 ## Brief template
 
@@ -40,6 +40,9 @@ Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Laure
 
 ## Decisions this relies on
 - <path:line> — <one line>
+
+## Trace rows this rests on
+- <for each row the plan line cites: id, element, prediction, literal result, verdict; or the empty-trace line>
 ```
 
 ## Builder steps
@@ -50,6 +53,17 @@ Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Laure
 4. Prove behaviour is unchanged on the real artifact; for larger moves, run the equivalence check old against new.
 5. Keep it only if reader load went down (fewer layers, less hidden state, fewer branches). If not, revert it and say so.
 6. Report: the structure that changed, the pin, the equivalence evidence, the reader-load change, what was reverted.
+
+## Check changes
+
+When a pin fails and someone proposes to change it (builder, reviewer, Lead or Front), the rule the change must keep is the oracle line, word for word:
+
+> Count against the source of record, never through the join or mapping the change itself uses.
+
+- Changing a pin is level A. The Lead PARKs it with this section's facts; the Front takes it to the owner. Neither approves it.
+- A changed pin must still pass at the base and must not import the code it pins. The Front runs it at the base in a throwaway copy (`git archive`) and diffs its imports against the files the refactor moves; where no import diff is possible, list them by hand, and the reviewer checks the list.
+- Keep the pin as it is by default: a failing pin means behaviour changed. Offer the pin unchanged with the difference explained before any edit to it.
+- With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
 
 ## Defaults
 

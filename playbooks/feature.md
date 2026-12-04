@@ -46,6 +46,9 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 
 ## Decisions this relies on
 - <path:line> — <one line>
+
+## Trace rows this rests on
+- <for each row the plan line cites: id, element, prediction, literal result, verdict; or "no external data">
 ```
 
 ## Builder steps
@@ -55,6 +58,20 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so. When the brief names a Screens folder, clear it, then save a screenshot of each changed screen there from your last build, one file per screen, with the short hash of the commit it shows in the file name, and list the paths in your report.
 4. Tests: when the brief names a contract test, commit the done check as that in-repo test, with its trimmed fixture if any; the declared done check still runs in full. Add regression tests only for failures you hit in this run (the machinery rule in your preamble).
 5. Report what you built, the choices you made and why, and what you did not verify.
+
+## Check changes
+
+When a done check fails and someone proposes to change it (builder, reviewer, Lead or Front), the rule the change must keep is the oracle line, word for word:
+
+> Count against the source of record, never through the join or mapping the change itself uses.
+
+- Changing a done check is level A. The Lead PARKs it with this section's facts; the Front takes it to the owner. Neither approves it.
+- The proposal lists what the changed check would share with the change: imports, helpers, intermediate files, joins. The Front diffs the check's imports against the files the change touches; where no import diff is possible, list them by hand, and the reviewer checks the list.
+- Keep the check independent by default. Offer a change that keeps it so: a different tolerance, a smaller or corrected fixture, or the check unchanged with the gap explained. Loosening is one option, not the default.
+- A change that adds shared code goes ahead only if the owner is told in plain words which independence is lost, for example: "the check would then match records the way the app does, so a wrong match in the app would pass it".
+- Show the measured margin: the check's values at the tip against its limit.
+- The Front runs the changed check at the base in a throwaway copy (`git archive`). If it passes there too, it no longer proves the goal; say so, and it needs the owner's OK in those words.
+- With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
 
 ## Defaults
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { fixture } from './helpers.mjs';
@@ -49,4 +49,34 @@ test('a path inside an option or a pytest node id counts; an absolute path insid
   assert.deepEqual(dirs, [nodeDir, optDir], 'no --add-dir for the worktree file');
   assert.match(call.args[1], /node-id oracle/);
   assert.match(call.args[1], /option form/);
+});
+
+test('a feature Lead sees the Check changes rule word for word, without the Front steps', T, () => {
+  const f = fixture(['build-bug', 'review-sendback', 'build-fix', 'review-land'], { lead: ['build'], extra: ['--playbook', 'feature'] });
+  f.nana('drive', 't1');
+  const [call] = f.leadCalls();
+  const rule = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## )/m)[0].trim();
+  assert.ok(call.args[1].includes(rule), 'the whole section reaches the Lead verbatim');
+  assert.match(call.args[1], /> Count against the source of record, never through the join or mapping the change itself uses\./);
+  assert.doesNotMatch(call.args[1], /## Front steps/);
+});
+
+test('a bug-fix Lead sees its Check changes rule word for word', T, () => {
+  const f = fixture(['build-bug', 'review-sendback', 'build-fix', 'review-land'], { lead: ['build'], extra: ['--playbook', 'bug-fix'] });
+  f.nana('drive', 't1');
+  const [call] = f.leadCalls();
+  const rule = readFileSync(new URL('../playbooks/bug-fix.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## )/m)[0].trim();
+  assert.ok(call.args[1].includes(rule), 'the whole section reaches the Lead verbatim');
+});
+
+test('the builder and the reviewer see the oracle line a check change must keep', T, () => {
+  const f = fixture(['build-ok', 'review-land'], { extra: ['--playbook', 'feature'] });
+  f.nana('drive', 't1');
+  const find = (dir, name) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(dir, e.name), name) : e.name === name ? [path.join(dir, e.name)] : []));
+  const oracle = /> Count against the source of record, never through the join or mapping the change itself uses\./;
+  const [preamble] = find(f.taskDir, 'builder-preamble.md');
+  assert.match(readFileSync(preamble, 'utf8'), /## Check changes\n[\s\S]*Changing a done check is level A/);
+  assert.match(readFileSync(preamble, 'utf8'), oracle);
+  const [review] = find(f.taskDir, 'review-prompt.md');
+  assert.match(readFileSync(review, 'utf8'), oracle);
 });

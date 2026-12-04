@@ -8,7 +8,7 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 
 1. Restate the bug and its done check in one line, quoting the owner's words. Echo it and go on; do not wait.
 2. Write the done check as a command that fails while the bug is present: the repro.
-3. Fill the template, `jstack start ... --playbook bug-fix --done "<repro>" [--done "<another repro>"] --check "<suite>"`. Each related fix gets a repro; without `--done`, the first `--check` remains the repro.
+3. Fill the template, `jstack start ... (--trace <dir> | --no-data "<why>") --playbook bug-fix --done "<repro>" [--done "<another repro>"] --check "<suite>"`. Each related fix gets a repro; without `--done`, the first `--check` remains the repro.
 4. Drive runs the checks at the base before the first build and stops if any repro passes there (the bug does not reproduce: report that, build nothing) or the suite is already red. Each repro must fail for its bug's reason: a missing file or command also fails, so read the base check log.
 
 ## Brief template
@@ -41,6 +41,9 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 
 ## Decisions this relies on
 - <path:line> — <one line>
+
+## Trace rows this rests on
+- <for each row the plan line cites: id, element, prediction, literal result, verdict; or the empty-trace line>
 ```
 
 ## Builder steps
@@ -52,6 +55,18 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 5. If the repro is not already in the files the project's test command runs, move it there in the fix commit, under the same `Origin:`. As part of that done-check test, cover the brief's Must preserve line: the case the fix must not over-apply to.
 6. Verify on the same surface as the repro. Unit tests show branch behaviour, not bug absence.
 7. Report: what was broken, root cause, fix, the failing-then-passing repro output verbatim.
+
+## Check changes
+
+Once the first build has started, when a repro fails for the wrong reason, or still fails after the fix, and someone proposes to change it (builder, reviewer, Lead or Front), the rule the change must keep is the oracle line, word for word:
+
+> Count against the source of record, never through the join or mapping the change itself uses.
+
+- Changing a repro is level A. The Lead PARKs it with this section's facts; the Front takes it to the owner. Neither approves it.
+- The proposal lists what the changed repro would share with the fix: imports, helpers, intermediate files, joins. The Front diffs the repro's imports against the files the fix touches; where no import diff is possible, list them by hand, and the reviewer checks the list.
+- Keep the repro independent by default: a corrected input, or the repro unchanged with the gap explained. Loosening is one option, not the default.
+- The Front runs the changed repro at the base in a throwaway copy (`git archive`). If it passes there, it no longer shows the bug; say so, and it needs the owner's OK in those words.
+- With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
 
 ## Defaults
 

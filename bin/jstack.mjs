@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // jstack — build tool: brief -> pi builder -> project checks -> independent review -> local integration.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
 import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
@@ -15,14 +16,19 @@ import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
 import { runAgent } from '../lib/agent.mjs';
+import { DEFAULT_READER, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, seedAnchor } from '../lib/trace.mjs';
 
 const USAGE = `usage: jstack <command> [options]
 
-  start --repo <path> --brief <file> [--id <task>] [--base <branch>] [--done "<cmd>"]... --check "<suite>" [--check "<suite>"]...
+  start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
+        [--done "<cmd>"]... --check "<suite>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--build-secs N] [--review-secs N] [--stall-secs N]
-                              create the task record, copy the brief, create the task worktree
+                              create the task record, copy the brief, create the task worktree;
+                              --trace refuses unless \`trace check\` passes on <dir>/trace.md and
+                              <dir>/plan.md, then copies the trace files into the record;
+                              --no-data records why no output reads data and adds it to the brief
   build <task> [--message "..."] [--wait]
                               launch the pi builder (first build, or a repair from review/check evidence)
   gate <task>                 run the base checks once before the first build; print each done
@@ -46,6 +52,20 @@ const USAGE = `usage: jstack <command> [options]
   tasks [--project P]
   budget <task> --max-builds N|--max-reviews N --reason "<why>"
   brief-template              print a compact brief template
+  trace commit <trace.md>     freeze the H and M rows' predictions (cost, predicted) in <trace.md>.jsonl
+  trace probe <trace.md> --run "sh probes.sh <data dir>"
+                              run the trace's probes.sh once every H and M prediction is committed and
+                              unchanged; log its time and script hash and keep its output beside the trace
+  trace read <trace.md> --prompt-file f [--cwd <data copy>] [--model provider/model[:thinking]]
+  trace read <trace.md> --fallback "<why>" --from <reader output>
+                              run the trace reader (prompts/trace-reader.md, default ${DEFAULT_READER})
+                              after the rows are measured; only after that reader failed, log a
+                              same-family fallback's output
+  trace check <trace.md> --plan <plan.md>
+                              the gate before a plan reaches the owner: every plan line rests on
+                              trace rows or says "no external data", measured rows quote what a
+                              logged probe printed, predictions were committed before the probe
+                              that measures them, and a logged reader's rows and gaps reach the trace
   agent --model provider/model[:thinking] [--mode read|review|write] [--cwd dir]
         [--prompt-file f | --prompt "..."] [--system-file f] [--out f] [--max-secs N]
                               one headless pi agent on any model family (panels, second opinions)
@@ -76,8 +96,15 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 function cmdStart(argv) {
-  const o = parse(argv, { repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
+  if (Boolean(o.trace) === Boolean(o['no-data']?.trim())) throw new Error('start needs exactly one of --trace <dir> (a data trace that passes `jstack trace check`) or --no-data "<why no output reads a surface the change does not write>"');
+  let traceCheck = null;
+  if (o.trace) {
+    const dir = path.resolve(o.trace);
+    traceCheck = checkTrace(path.join(dir, 'trace.md'), path.join(dir, 'plan.md'));
+    if (!traceCheck.ok) throw new Error(`the data trace in ${dir} does not pass \`jstack trace check\`; start refused:\n${traceCheck.problems.map((p) => `  ${p}`).join('\n')}`);
+  }
   const suite = o.check ?? [];
   const declaredDone = o.done ?? suite.slice(0, 1);
   // One execution satisfies both declarations when a command is repeated; its done role wins.
@@ -105,6 +132,22 @@ function cmdStart(argv) {
   const playbookDefaults = playbook ? playbookLimits(playbook) : {};
   mkdirSync(paths.dir, { recursive: true });
   copyFileSync(path.resolve(o.brief), paths.brief);
+  let dataTrace;
+  if (o.trace) {
+    const dir = path.resolve(o.trace); const dest = path.join(paths.dir, 'trace');
+    const t = path.join(dir, 'trace.md');
+    const files = [t, logFile(t), `${t}.probes`, readerFile(t), path.join(dir, 'probes.sh'), path.join(dir, 'plan.md')].filter((f) => existsSync(f));
+    mkdirSync(dest, { recursive: true });
+    for (const f of files) cpSync(f, path.join(dest, path.basename(f)), { recursive: true });
+    seedAnchor(path.join(dest, 'trace.md'));
+    dataTrace = { source: dir, copied: dest, sha256: sha256(readFileSync(t)), counts: traceCheck.counts };
+  } else {
+    dataTrace = { empty: o['no-data'].trim() };
+    const DATA_FILE = /\.(csv|tsv|jsonl|ndjson|parquet|xlsx|xls|sqlite3?|db)\b/i;
+    const named = [readFileSync(paths.brief, 'utf8'), ...checks].join('\n').match(DATA_FILE);
+    if (named) process.stderr.write(`warning: --no-data, but the brief or a check names a data file (${named[0]}); if an output reads it, run the data trace instead\n`);
+    appendFileSync(paths.brief, `\n## Data trace\nEmpty: ${dataTrace.empty}\n`);
+  }
   mkdirSync(path.dirname(worktree), { recursive: true });
   git(top, ['worktree', 'add', '-b', branch, worktree, baseRev]);
   const record = {
@@ -113,7 +156,7 @@ function cmdStart(argv) {
     checks, ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
-    playbook,
+    playbook, dataTrace,
     budget: {
       maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
       buildSecs: int(o['build-secs'], 'build-secs', 3600), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
@@ -406,6 +449,58 @@ async function main() {
       const summary = publishSummary(ctx, false);
       const r = report(ctx);
       return out(o.json ? JSON.stringify({ ...r, summary }, null, 2) : `${formatReport(r)}\n  summary: ${summary ?? 'not written (see warning)'}`);
+    }
+    case 'trace': {
+      const [sub, ...rest] = argv;
+      const o = parse(rest, { plan: 'str', run: 'str', 'prompt-file': 'str', cwd: 'str', model: 'str', fallback: 'str', from: 'str', 'max-secs': 'str' });
+      const trace = o._[0];
+      if (!trace) throw new Error('trace needs a trace file');
+      const fail = (r) => { for (const p of r.problems) out(`  ${p}`); process.exitCode = 1; };
+      if (sub === 'commit') {
+        const r = commitTrace(trace);
+        if (!r.ok) { out('trace commit: refused'); return fail(r); }
+        return out(`trace commit: ${Object.keys(r.entry.predictions).length} measured predictions, sha256 ${r.entry.sha256.slice(0, 16)} at ${r.entry.at} -> ${logFile(trace)}`);
+      }
+      if (sub === 'probe') {
+        if (!o.run) throw new Error('trace probe needs --run "<probe command>"');
+        const r = probeTrace(trace, o.run);
+        if (!r.entry) { out('trace probe: refused'); return fail(r); }
+        process.stdout.write(r.text);
+        out(`trace probe: exit ${r.entry.exit} at ${r.entry.at}; output kept in ${r.entry.output}`);
+        process.exitCode = r.ok ? 0 : 1;
+        return;
+      }
+      if (sub === 'read') {
+        let r;
+        if (o.fallback) {
+          if (!o.from) throw new Error('trace read --fallback needs --from <the fallback reader\'s output>');
+          r = logReader(trace, { text: readFileSync(path.resolve(o.from), 'utf8'), model: 'fallback', fallback: o.fallback });
+        } else {
+          if (!o['prompt-file']) throw new Error('trace read needs --prompt-file <paths-only prompt>, or --fallback "<why>" --from <file>');
+          const model = o.model ?? DEFAULT_READER;
+          const early = readerProblems(trace);
+          if (early.length) { out('trace read: refused'); return fail({ problems: early }); }
+          const a = await runAgent({ model, mode: 'review', cwd: o.cwd, promptFile: o['prompt-file'], systemFile: fileURLToPath(new URL('../prompts/trace-reader.md', import.meta.url)), maxSecs: o['max-secs'] ? int(o['max-secs'], 'max-secs') : undefined });
+          if (!a.ok) {
+            logReaderFailure(trace, { model, agentDir: a.dir, problem: a.problem, maxSecs: o['max-secs'] ? int(o['max-secs'], 'max-secs') : null });
+            out(`trace read: the reader failed (${a.problem}); logged, record in ${a.dir}.${model === DEFAULT_READER && !o['max-secs'] ? ' Use a fresh read-only subagent and log it with --fallback.' : ` A fallback needs the default reader (${DEFAULT_READER}, no --max-secs) to fail first.`}`);
+            process.exitCode = 1; return;
+          }
+          r = logReader(trace, { text: a.text, model, agentDir: a.dir });
+        }
+        if (!r.ok) { out('trace read: refused'); return fail(r); }
+        return out(`trace read: ${r.entry.model} at ${r.entry.at}; output kept in ${readerFile(trace)}`);
+      }
+      if (sub === 'check') {
+        if (!o.plan) throw new Error('trace check needs --plan <plan.md>');
+        const r = checkTrace(trace, o.plan);
+        const c = r.counts;
+        out(`trace check: ${r.ok ? 'PASS' : 'FAIL'} (${c.rows} rows, ${c.weighted} measured, ${c.planLines} plan lines, ${c.commits} commits, ${c.probes} probes, ${c.readers} readers)`);
+        for (const w of r.warnings) out(`  warning: ${w}`);
+        if (!r.ok) fail(r);
+        return;
+      }
+      throw new Error('usage: jstack trace commit|probe|read|check <trace.md> ...');
     }
     case 'agent': {
       const o = parse(argv, { model: 'str', mode: 'str', cwd: 'str', prompt: 'str', 'prompt-file': 'str', 'system-file': 'str', out: 'str', 'max-secs': 'str', 'stall-secs': 'str' });

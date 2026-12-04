@@ -20,7 +20,7 @@ Flow: build → checks → review → local land. If the base moves under a revi
 
 ## Flow
 
-1. `/build` → the Front restates (feature waits for your OK), fills the playbook's brief template, and runs `jstack start --playbook ... --done "<done check>" [--done "<another done check>"] --check "<suite>"`. Batch related fixes to one code path in one `/build`, with a done check for each, one build and one independent review. Without `--done`, the first `--check` remains the done check, including for older task records. Before the first build, drive checks the base: every feature or bug-fix done check must fail, every refactor pin must pass, and the suite must pass (a red base is never handed to the builder). All declared commands run at base and tip, and all must pass at the tip. A command also supplied as `--check` retains its done-check role and runs once.
+1. `/build` → the Front restates (feature waits for your OK), fills the playbook's brief template, and runs `jstack start --playbook ... (--trace <dir> | --no-data "<why>") --done "<done check>" [--done "<another done check>"] --check "<suite>"`. Batch related fixes to one code path in one `/build`, with a done check for each, one build and one independent review. Without `--done`, the first `--check` remains the done check, including for older task records. Before the first build, drive checks the base: every feature or bug-fix done check must fail, every refactor pin must pass, and the suite must pass (a red base is never handed to the builder). All declared commands run at base and tip, and all must pass at the tip. A command also supplied as `--check` retains its done-check role and runs once.
 2. `jstack drive` builds, runs the declared checks at the exact tip (failures go straight back to the builder), and gets an independent review of the exact tip.
 3. At each judgment stop the runner starts a fresh Lead. The stops are SEND-BACK, a builder that ends PARTIAL, BLOCKED or with no verdict, and a failed or stalled build. The Lead's last line is `BUILD`, `REVIEW`, `PARK` or `STOP`, and drive carries it out. A BUILD message replaces the review text. A REVIEW re-reviews the same tip along with the Lead's dispute. A PARK waits for `jstack answer`.
 4. Accepted (LAND at the tip plus passing checks at the tip) → local fast-forward, unless `--no-land`. It never pushes.
@@ -41,6 +41,8 @@ A test, guard, gate, hook or refusal gets in only with an origin: a live failure
 ## Other model families
 
 `jstack agent --model openai-codex/gpt-6-astra:medium --prompt-file q.md --out a.md` runs one headless pi agent (read, review or write mode). It fills pstack's Claude Code gap, where non-Claude panel seats fall back to the session model. See `skills/jstack-agent`.
+
+`jstack trace commit|probe|read|check` is the data-trace gate the build skill runs before a plan reaches the owner (see `skills/build` §1 and `prompts/trace-reader.md`). `jstack start` takes `--trace <dir>`, refusing unless the check passes and then copying the trace into `<records>/<project>/<task>/trace/`, or `--no-data "<why>"`, which goes into the brief.
 
 ## Install
 
