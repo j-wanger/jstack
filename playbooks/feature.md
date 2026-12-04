@@ -52,7 +52,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 
 1. Build the data shape first, then the behaviour on top of it.
 2. Work in small units that each end in a check you run. Commit each unit.
-3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so. When the brief names a Screens folder, save a screenshot of each changed screen there from your last build, one file per screen, and list the paths in your report.
+3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so. When the brief names a Screens folder, clear it, then save a screenshot of each changed screen there from your last build, one file per screen, with the short hash of the commit it shows in the file name, and list the paths in your report.
 4. Tests: when the brief names a contract test, commit the done check as that in-repo test, with its trimmed fixture if any; the declared done check still runs in full. Add regression tests only for failures you hit in this run (the machinery rule in your preamble).
 5. Report what you built, the choices you made and why, and what you did not verify.
 
