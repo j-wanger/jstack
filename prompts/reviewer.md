@@ -22,7 +22,7 @@ A missing test is a MUST only when it hides a required behavior that is actually
 {{CONFIRMATION}}
 
 Start each finding on its own line with `MUST n:`, `SHOULD n:` or `NOTE n:`, numbered from 1 within each class, then a one-line statement. For each MUST give the requirement or harm, the evidence (a Probe line or file:line), and a permitted next step.
-The Lead, not you, decides what gets built in response; your next step is a suggestion. SHOULD and NOTE items are not sent to the builder; they go to the owner in the run's report.
+The Lead, not you, decides what gets built in response; your next step is a suggestion. SHOULD and NOTE items are usually not sent to the builder; they go to the owner in the run's report.
 
 The last line of your answer must be exactly `VERDICT: LAND` when no MUST stands, or `VERDICT: SEND-BACK` when one does. Write no other line containing the word VERDICT.
 
