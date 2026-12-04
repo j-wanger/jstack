@@ -21,6 +21,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 
 ## Done check
 - <command or real-surface run that proves the goal> (declared as a check; one run of its expensive producer)
+- Oracle: count against the source of record, never through the join or mapping the change itself uses. Check identity both ways: each output entity comes from exactly one source record, and each in-scope source record appears exactly once. Give one real case for each precedence or fallback branch.
 
 ## Data shape
 - <types / records; one owner per piece of state>
@@ -33,7 +34,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 - <only the owner's words; none if none>
 
 ## Threat model
-- Harms that matter (realistic situation -> consequence): <e.g. data the owner keeps is lost or overwritten; a command that works today stops working; an interrupted run leaves state nothing recovers; a status or count is wrong. For a change that moves git state, also name commits, tracked/untracked/ignored files, locks>
+- Harms that matter (realistic situation -> consequence): <e.g. data the owner keeps is lost or overwritten; a command that works today stops working; an interrupted run leaves state nothing recovers; a status or count is wrong; an output joins records wrongly (one source record shown as two entities, or records silently dropped). For a change that moves git state, also name commits, tracked/untracked/ignored files, locks>
 - Trust surface (summary, report, status, verdict, check results): name both directions, a false pass/"none"/OK and a false fail/alarm; the done check includes a mixed case: in one run, one item that should show OK and one that should show a problem (for check results, one passing check and one failing). Else omit.
 - Owned by another task (context only): <harm -> task id, when the goal was split; else omit>
 - Not in scope: <harms the owner accepts or that cannot occur here>
