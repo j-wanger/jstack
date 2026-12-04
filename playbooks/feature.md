@@ -23,6 +23,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 - <command or real-surface run that proves the goal> (declared as a check; one run of its expensive producer)
 - Oracle: count against the source of record, never through the join or mapping the change itself uses. Check identity both ways: each output entity comes from exactly one source record, and each in-scope source record appears exactly once. Give one real case for each precedence or fallback branch.
 - Contract test: <in-repo test path> runs the done check's assertions on a trimmed fixture (about 200 KB). Real records in it: <the owner's yes for this plan, or records rewritten into the same shape>
+- Screens: <for a change to a screen, a folder under the OS temp folder (for example `/tmp/jstack-screens/<task id>/`) where the builder saves one screenshot of each changed screen; else omit>
 
 ## Data shape
 - <types / records; one owner per piece of state>
@@ -51,7 +52,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 
 1. Build the data shape first, then the behaviour on top of it.
 2. Work in small units that each end in a check you run. Commit each unit.
-3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so.
+3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so. When the brief names a Screens folder, save a screenshot of each changed screen there from your last build, one file per screen, and list the paths in your report.
 4. Tests: commit the done check as the brief's in-repo contract test, with a trimmed fixture; the declared done check still runs in full. Add regression tests only for failures you hit in this run (the machinery rule in your preamble).
 5. Report what you built, the choices you made and why, and what you did not verify.
 
