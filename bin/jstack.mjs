@@ -25,6 +25,8 @@ const USAGE = `usage: jstack <command> [options]
                               create the task record, copy the brief, create the task worktree
   build <task> [--message "..."] [--wait]
                               launch the pi builder (first build, or a repair from review/check evidence)
+  gate <task>                 run the base checks once before the first build; print each done
+                              check's exit and log tail; drive reuses the record at the same base
   check <task>                run the declared project checks at the exact committed tip
   review <task> [--again] [--wait]
                               independent pi review of the exact tip in a disposable detached checkout
@@ -131,6 +133,16 @@ function cmdStart(argv) {
 
 const ctxOf = (ref) => findTask(ref);
 
+// The record `jstack gate` wrote, if it still covers this base, check list and clean worktree.
+const gateFile = (paths) => path.join(paths.dir, 'gate.json');
+function gateRecord({ record, paths }) {
+  const g = readJsonOrNull(gateFile(paths));
+  if (!g || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
+  if (g.results?.length !== record.checks.length || g.results.some((x, i) => x.command !== record.checks[i])) return null;
+  const wt = worktreeState(record);
+  return wt.tip === record.baseRev && !wt.dirty.length ? g : null;
+}
+
 /**
  * Playbook prerequisites, checked in code at the base before the first build. Explicit done checks
  * (or the first check in legacy records) are repros/pins; remaining checks are the project suite.
@@ -139,15 +151,31 @@ const ctxOf = (ref) => findTask(ref);
  * - every playbook: the suite must pass at base, so a failure the builder did not cause is never
  *   sent to it (nana-pi's red-on-base).
  * Returns a reason to stop, or null.
+ *
+ * `jstack gate` runs it once after start and prints each done check's exit and log tail, so the
+ * Front can see a done check fail for the wrong reason. drive reuses that record (gate.json) while
+ * the worktree is still clean at baseRev and the declared check list is the same.
  */
-async function baseGate(ctx) {
+async function baseGate(ctx, { gate = false } = {}) {
   const { record, paths } = ctx;
-  if (!record.playbook) return null;
-  const r = await runChecks(ctx);
-  out(`drive: base checks at ${record.baseRev.slice(0, 12)}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
-  if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; drive again to re-run them`;
-  const ok = (x) => x.exit === 0 && !x.timedOut;
+  if (!record.playbook && !gate) return null;
+  const reused = gate ? null : gateRecord(ctx);
+  const r = reused ?? await runChecks(ctx);
   const entries = taskChecks(record);
+  if (gate) {
+    writeJsonAtomic(gateFile(paths), { revision: r.revision, checksHash: r.checksHash, problems: r.problems, results: r.results, ranAt: r.ranAt });
+    out(`gate: base checks at ${r.revision.slice(0, 12)}`);
+    for (const [i, x] of r.results.entries()) {
+      out(`  ${entries[i].role} ${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
+      // Every done check's tail, so a wrong-reason failure is visible; a suite check's only when it fails.
+      if (entries[i].role === 'done' || x.exit !== 0 || x.timedOut) out(x.tail.trimEnd().split('\n').slice(-15).map((l) => `      | ${l}`).join('\n'));
+    }
+  } else {
+    out(`drive: base checks at ${record.baseRev.slice(0, 12)}${reused ? ` reused from \`jstack gate\` (ran ${reused.ranAt})` : ''}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
+  }
+  if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; ${gate ? 'gate' : 'drive'} again to re-run them`;
+  if (!record.playbook) return null;
+  const ok = (x) => x.exit === 0 && !x.timedOut;
   const suite = r.results.filter((x, i) => entries[i].role === 'suite');
   const name = record.playbook.name;
   const offending = r.results.filter((x, i) => entries[i].role === 'done' && (name === 'refactor' ? !ok(x) : ok(x)));
@@ -160,6 +188,16 @@ async function baseGate(ctx) {
   if (!why && red.length) why = `the base is already red: ${red.map((x) => `\`${x.command}\``).join(', ')} fail before any change; fix the base or drop the check`;
   if (why) event(paths, 'base-gate', { playbook: name, revision: record.baseRev, reason: why });
   return why;
+}
+
+async function cmdGate(ctx) {
+  const s = deriveStatus(ctx);
+  if (s.state !== 'ready-to-build') throw new Error(`gate runs at the base before the first build; ${s.task} is ${s.state}`);
+  const why = await baseGate(ctx, { gate: true });
+  if (why) { out(`gate: STOP — ${why}`); process.exitCode = 1; return; }
+  out(ctx.record.playbook
+    ? `gate: pass. Read each done check's tail: it must fail (a refactor pin: pass) for the reason you expect. If not, fix the check and start a new task. next: jstack drive ${s.task}`
+    : 'gate: no playbook, so drive does not gate; the record is for reading only');
 }
 
 async function cmdDrive(ctx, o) {
@@ -332,6 +370,7 @@ async function main() {
       if (o.wait) { await waitRun(ctx.paths); out(formatStatus(deriveStatus(ctxOf(o._[0])))); }
       return;
     }
+    case 'gate': return cmdGate(ctxOf(parse(argv, {})._[0]));
     case 'check': {
       const o = parse(argv, {});
       const r = await runChecks(ctxOf(o._[0]));
