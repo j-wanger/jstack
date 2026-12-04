@@ -2,14 +2,14 @@
 
 The Lead owns the design calls during the run. The Front owns the goal line and the data shape in the brief. Adds behaviour. A fix to existing behaviour is Bug fix; a structure change with no new behaviour is Refactor.
 
-Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Tan). Dropped: the fan-out throughput checkpoint (one lane per task), the root's own diff review (the reviewer does that), arena by default, and every gate, sign-off or review round above the brief.
+Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Tan). Dropped: the fan-out throughput checkpoint (one lane per task; separate tasks may still run at once, see `/build`), the root's own diff review (the reviewer does that), arena by default, and every gate, sign-off or review round above the brief.
 
 ## Front steps
 
-1. Restate the goal in one line with its done check, quoting the owner's words. **Wait for the owner's OK on that line.** A wrong goal wastes the whole run.
+1. Restate the goal in one line with its done check, quoting the owner's words. **Wait for the owner's OK on that line.** A wrong goal wastes the whole run. An OK on a plan table that lists the line counts.
 2. Trace the affected subsystem: read the entry points and the state the change touches. Read; do not plan in the brief what the builder can discover.
 3. Name the data shape before any code: the types or records, and one owner for each piece of state. Prefer a state machine to scattered booleans, a table to branching, a typed model to repeated shape assumptions.
-4. Fill the template below. Declare each done check with `--done "<cmd>"` (repeatable), then the project's suite with `--check`. Every done check must fail at the base, or it proves nothing; drive checks this before the first build. Without `--done`, the first `--check` remains the done check.
+4. Fill the template below. Declare each done check with `--done "<cmd>"` (repeatable), then the project's suite with `--check`. Every done check must fail at the base, or it proves nothing; drive checks this before the first build. Without `--done`, the first `--check` remains the done check. A done check runs its expensive producer (a replay, a build, a pipeline run) once and asserts everything on that one output. A repeat-run assertion, such as determinism, is a separate check or belongs in the suite. Done checks carried forward from earlier tasks share the same run.
 
 ## Brief template
 
@@ -20,7 +20,10 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 <verbatim>
 
 ## Done check
-- <command or real-surface run that proves the goal> (declared as a check)
+- <command or real-surface run that proves the goal> (declared as a check; one run of its expensive producer)
+- Oracle, when the output is derived from data (else omit): count against the source of record, never through the join or mapping the change itself uses. For outputs that map source records to entities, check identity both ways: each output entity comes from exactly one source record, and each in-scope source record appears exactly once. For an aggregate (a total, a per-period sum, a rollup), recount it from the source of record. Give one real case for each precedence or fallback branch.
+- Contract test, unless the done check is already an in-repo test (else omit): <in-repo test path> runs the done check's assertions, on a trimmed fixture (about 200 KB) when it reads data. Real records in it: <the owner's yes for this plan, or records rewritten into the same shape>
+- Screens: <for a change to a screen, a folder under the OS temp folder (for example `/tmp/jstack-screens/<task id>/`) where the builder saves one screenshot of each changed screen; else omit>
 
 ## Data shape
 - <types / records; one owner per piece of state>
@@ -33,7 +36,7 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 - <only the owner's words; none if none>
 
 ## Threat model
-- Harms that matter (realistic situation -> consequence): <e.g. data the owner keeps is lost or overwritten; a command that works today stops working; an interrupted run leaves state nothing recovers; a status or count is wrong. For a change that moves git state, also name commits, tracked/untracked/ignored files, locks>
+- Harms that matter (realistic situation -> consequence): <e.g. data the owner keeps is lost or overwritten; a command that works today stops working; an interrupted run leaves state nothing recovers; a status or count is wrong; an output joins records wrongly (one source record shown as two entities, or records silently dropped). For a change that moves git state, also name commits, tracked/untracked/ignored files, locks>
 - Trust surface (summary, report, status, verdict, check results): name both directions, a false pass/"none"/OK and a false fail/alarm; the done check includes a mixed case: in one run, one item that should show OK and one that should show a problem (for check results, one passing check and one failing). Else omit.
 - Owned by another task (context only): <harm -> task id, when the goal was split; else omit>
 - Not in scope: <harms the owner accepts or that cannot occur here>
@@ -49,8 +52,8 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 
 1. Build the data shape first, then the behaviour on top of it.
 2. Work in small units that each end in a check you run. Commit each unit.
-3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so.
-4. Tests: the done-check test, plus regression tests only for failures you hit in this run (the machinery rule in your preamble).
+3. Verify on the matching surface: run the done check, and use the change the way a user would (CLI, page, API). "Inconclusive" or the wrong surface is not a pass; say so. When the brief names a Screens folder, clear it, then save a screenshot of each changed screen there from your last build, one file per screen, with the short hash of the commit it shows in the file name, and list the paths in your report.
+4. Tests: when the brief names a contract test, commit the done check as that in-repo test, with its trimmed fixture if any; the declared done check still runs in full. Add regression tests only for failures you hit in this run (the machinery rule in your preamble).
 5. Report what you built, the choices you made and why, and what you did not verify.
 
 ## Defaults
