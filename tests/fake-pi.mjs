@@ -88,6 +88,15 @@ switch (mode) {
     console.log(text.includes('BUG') ? 'MUST: feature.txt contains BUG (feature.txt:1).\n\nVERDICT: SEND-BACK' : 'No MUST.\n\nVERDICT: LAND');
     break;
   }
+  case 'review-screenshot': {
+    // A screenshot and a log, each over the 1 MiB kept-file limit for other files.
+    mkdirSync('jstack-repro', { recursive: true });
+    writeFileSync(path.join('jstack-repro', 'screen.png'), Buffer.alloc(3 * 1024 * 1024, 1));
+    writeFileSync(path.join('jstack-repro', 'big.log'), Buffer.alloc(3 * 1024 * 1024, 120));
+    writeFileSync(path.join('jstack-repro', 'huge.png'), Buffer.alloc(17 * 1024 * 1024, 1));
+    console.log('Probe: open jstack-repro/screen.png -> list shows feature\n\nVERDICT: LAND');
+    break;
+  }
   case 'review-mutate': { writeFileSync('feature.txt', 'reviewer edit\n'); console.log('VERDICT: LAND'); break; }
   case 'review-stage': { writeFileSync('feature.txt', 'staged edit\n'); g('add', 'feature.txt'); console.log('VERDICT: LAND'); break; }
   case 'review-delete': { g('rm', '-q', 'feature.txt'); console.log('VERDICT: LAND'); break; }
