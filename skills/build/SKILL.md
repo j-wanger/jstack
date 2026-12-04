@@ -20,11 +20,11 @@ Parse: playbook (`feature`, `bug-fix`, `refactor`; if missing, pick one and say 
 Not every request is a run:
 - A question with no code change: answer it here, read-only, with citations. Start nothing.
 - Related fixes to one code path: keep them in one `/build`, with a done check for each fix, one build and one independent review.
-- Unrelated changes: write the ordered `/build` lines, each with its done check, and stop for the owner's go.
+- Unrelated changes, or a goal split into pieces: write a plan table and stop for the owner's go. One row per task: id, repository, the goal line, a one-line done-check statement (what the check counts or shows, and against what), and depends-on (the tasks whose landed output it needs, or none).
 - Order: a change that makes checks, suites or runs cheaper goes first, or inside task 1, and the plan says so. Every later task pays the cheaper cost. If you choose another order, state why in the plan.
 
 Write one line: the goal and its done check, quoting the owner's words.
-- Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run.
+- Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run. One OK on a plan table is the OK for every line it lists. A task not in the approved table needs a new OK, except a bug-fix task you start for a post-land finding that contradicts an approved plan line or the owner's words. Changing a done-check statement after the OK is level A.
 - Bug fix, refactor: echo the line and go on.
 
 ## 2. Brief
@@ -45,7 +45,11 @@ Before the first build, drive runs the checks at the base and stops if the playb
 
 Then run `jstack drive <task>` (add `--no-land` if the request said so) with the Bash tool in the background, and tell the owner it is running. You are notified when it returns. `jstack status <task>` shows progress at any time.
 
-While it runs, do not read partial output, re-run checks, or touch the worktree.
+With a plan table, separate tasks may run at once. Start every task whose depends-on tasks have integrated and whose repository has no unintegrated task: at most one unintegrated task per repository. Run one background drive per task. When a notification arrives, report that task alone (section 4), then start the tasks it unblocked. Write each task's done-check script with its brief; it must do what the approved statement says.
+
+Build fixtures and replays for a done check in a throwaway copy, `git -C <repo> archive <rev> | tar -x -C <scratch dir>`, with any data path pointing at the main checkout's data. Never in the main checkout, which land fast-forwards, and never with `git worktree add`, which writes into the owner's repository.
+
+While a task runs, do not read its partial output, re-run its checks, or touch its worktree.
 
 ## 4. Report
 
