@@ -54,7 +54,11 @@ While a task runs, do not read its partial output, re-run its checks, or touch i
 
 ## 4. Report
 
-When drive returns, run `jstack report <task>` and read the `SUMMARY.md` it names. This records-derived view holds what changed, how it was checked, and what is still risky, including the builder's report and open questions. Then write at most five lines:
+When drive returns, run `jstack report <task>` and read the `SUMMARY.md` it names. This records-derived view holds what changed, how it was checked, and what is still risky, including the builder's report and open questions.
+
+If the task landed, check its output before you report. Read main's published output from a scratch copy, never another task's worktree. Check identity, coverage and any absence claims against the source of record. Then triage this task's SHOULD and NOTE items from `SUMMARY.md`: which ones the owner would see. A finding that contradicts an approved plan line or the owner's words may become a bug-fix task you start. List every other finding for the owner's OK. This check holds back only the briefs that depend on the landed output; other tasks go on.
+
+Then write at most five lines:
 1. A verdict word and what now works (or what stopped it).
 2. Calls waiting on the owner, each with the Lead's pick (the report's WAITING ON YOU).
 3. What was not verified; the report's "review notes" and "MUSTs the Lead disputed or struck" (one clause each, merged where they repeat; skip notes that only confirm something works); the builder's choices and open questions from its last report. A run can land with these open; they are the owner's to see.
