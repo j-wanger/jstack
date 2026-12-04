@@ -5,12 +5,12 @@ import * as path from 'node:path';
 import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
-import { checksHash, runChecks } from '../lib/checks.mjs';
+import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
 import { taskChecks } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
-import { DEFAULT_LEAD, answer, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
+import { DEFAULT_LEAD, answer, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
 import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
@@ -133,11 +133,18 @@ function cmdStart(argv) {
 
 const ctxOf = (ref) => findTask(ref);
 
-// The record `jstack gate` wrote, if it still covers this base, check list and clean worktree.
+// The record `jstack gate` wrote, if it still covers this base, check list, check environment,
+// the content of each file outside the worktree a check names, and a clean worktree. It keeps
+// failures, so any input the verdict depends on must be in this key.
 const gateFile = (paths) => path.join(paths.dir, 'gate.json');
+const checkFileHashes = (record) => Object.fromEntries(outsideCheckFiles(record, record.checks).map((p) => {
+  try { return [p, sha256(readFileSync(p))]; } catch { return [p, null]; }
+}));
 function gateRecord({ record, paths }) {
   const g = readJsonOrNull(gateFile(paths));
   if (!g || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
+  if (!g.envHash || g.envHash !== checksEnvHash(record)) return null;
+  if (!g.files || JSON.stringify(g.files) !== JSON.stringify(checkFileHashes(record))) return null;
   if (g.results?.length !== record.checks.length || g.results.some((x, i) => x.command !== record.checks[i])) return null;
   const wt = worktreeState(record);
   return wt.tip === record.baseRev && !wt.dirty.length ? g : null;
@@ -154,16 +161,18 @@ function gateRecord({ record, paths }) {
  *
  * `jstack gate` runs it once after start and prints each done check's exit and log tail, so the
  * Front can see a done check fail for the wrong reason. drive reuses that record (gate.json) while
- * the worktree is still clean at baseRev and the declared check list is the same.
+ * the worktree is still clean at baseRev and the check list, check environment and outside check
+ * files are the same.
  */
 async function baseGate(ctx, { gate = false } = {}) {
   const { record, paths } = ctx;
   if (!record.playbook && !gate) return null;
   const reused = gate ? null : gateRecord(ctx);
+  const files = gate ? checkFileHashes(record) : null;
   const r = reused ?? await runChecks(ctx);
   const entries = taskChecks(record);
   if (gate) {
-    writeJsonAtomic(gateFile(paths), { revision: r.revision, checksHash: r.checksHash, problems: r.problems, results: r.results, ranAt: r.ranAt });
+    writeJsonAtomic(gateFile(paths), { revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, problems: r.problems, results: r.results, ranAt: r.ranAt });
     out(`gate: base checks at ${r.revision.slice(0, 12)}`);
     for (const [i, x] of r.results.entries()) {
       out(`  ${entries[i].role} ${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);

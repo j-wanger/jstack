@@ -56,3 +56,16 @@ test('gate stops a done check that already passes at base, and drive does not bu
   f.nana('drive', 't1');
   assert.equal(f.calls().length, 0);
 });
+
+test('drive runs the base checks again when a done-check file outside the worktree changed after gate', T, () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'jstack-gate-file-')));
+  const check = path.join(dir, 'check.sh');
+  writeFileSync(check, 'echo ImportError; exit 1\n');
+  const f = fixture(['build-ok', 'review-land'], { checks: [`sh ${check}`, 'test -f README.md'], extra: ['--playbook', 'feature'] });
+  assert.equal(f.nana('gate', 't1').code, 0);
+  writeFileSync(check, 'exit 0\n');
+  const d = f.nana('drive', 't1');
+  assert.doesNotMatch(d.out, /reused from `jstack gate`/, d.all);
+  assert.match(d.out, /already passes at base/, d.all);
+  assert.equal(f.calls().length, 0, 'a stale gate failure does not start a build');
+});
