@@ -30,3 +30,12 @@ test('the nudge exemption applies once per task, only to an ended nudge build wi
   assert.deepEqual(runs.buildsUsed(list), { used: 4, nudgeExempt: '004-build' });
   assert.deepEqual(runs.buildsUsed(list.slice(0, 3)), { used: 2, nudgeExempt: null });
 });
+
+test('drive nudges even when the dirty build used the last slot', T, () => {
+  const f = fixture(['build-ok-dirty', 'build-discard', 'review-land'], { extra: ['--max-builds', '1'] });
+  const d = f.nana('drive', 't1');
+  assert.deepEqual(f.calls().map((c) => c.mode), ['build-ok-dirty', 'build-discard', 'review-land'], d.all);
+  assert.doesNotMatch(d.out, /budget exhausted/);
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.equal(JSON.parse(f.nana('report', 't1', '--json').out).budget.builds, '1/1');
+});
