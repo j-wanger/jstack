@@ -58,6 +58,8 @@ When drive returns, run `jstack report <task>` and read the `SUMMARY.md` it name
 
 If the task landed, check its output before you report. Read main's published output from a scratch copy, never another task's worktree. Check identity, coverage and any absence claims against the source of record. Then triage this task's SHOULD and NOTE items from `SUMMARY.md`: which ones the owner would see. A finding that contradicts an approved plan line or the owner's words may become a bug-fix task you start. List every other finding for the owner's OK. This check holds back only the briefs that depend on the landed output; other tasks go on.
 
+If the repository's main checkout holds ignored inputs beyond caches (data, local config), also run the project suite once in the owner's layout. Make a throwaway copy of the landed tip with `git -C <repo> archive <tip> | tar -x -C <scratch dir>`, link those ignored inputs into it read-only, and run the suite there. Drive's normal suite run stays; this adds to it. A failure goes in line 1.
+
 Then write at most five lines:
 1. A verdict word and what now works (or what stopped it).
 2. Calls waiting on the owner, each with the Lead's pick (the report's WAITING ON YOU).
