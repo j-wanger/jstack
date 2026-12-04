@@ -41,7 +41,7 @@ jstack start --repo <repo> --brief <brief.md> --id <short-id> --playbook <playbo
 
 Declare each done check with repeatable `--done` (a repro for each bug fix, a pin for each refactor). Without `--done`, the first `--check` remains the done check for compatibility. Pass `--max-*` only for limits the owner gave; otherwise the playbook's defaults apply.
 
-Before the first build, drive runs the checks at the base and stops if the playbook's prerequisites fail: every feature or bug-fix done check must fail there (or it proves nothing), every refactor pin must pass, and the suite must pass. If it stops there, read the check log: a done check can also fail for the wrong reason (a missing file or command). Report and fix the brief; do not work around it.
+Before the first build, the checks run at the base, and the task stops if the playbook's prerequisites fail: every feature or bug-fix done check must fail there (or it proves nothing), every refactor pin must pass, and the suite must pass. Run `jstack gate <task>` right after start: it runs them once and prints each done check's exit and log tail, and drive reuses that record. Do not run the done checks at base yourself. Read each tail: a done check can also fail for the wrong reason (a missing file or command). If the gate stops, or a reason is wrong, report it and fix the brief or the check in a new task; do not work around it.
 
 Then run `jstack drive <task>` (add `--no-land` if the request said so) with the Bash tool in the background, and tell the owner it is running. You are notified when it returns. `jstack status <task>` shows progress at any time.
 

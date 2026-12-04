@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fake pi for seam tests. Modes come from FAKE_PI_MODES (comma list, consumed in order via a
 // counter in FAKE_PI_STATE). Writes a session file with a system message like real pi.
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import * as path from 'node:path';
 
@@ -45,6 +45,8 @@ switch (mode) {
   case 'build-partial': { commit('feature.txt', 'half\n', 'half'); console.log('VERDICT: PARTIAL\nran out of time'); break; }
   case 'build-malformed': { commit('feature.txt', 'x\n', 'x'); console.log('All good, finished everything!'); break; }
   case 'build-dirty': { writeFileSync('feature.txt', 'uncommitted\n'); console.log('VERDICT: DONE'); break; }
+  case 'build-ok-dirty': { const sha = commit('feature.txt', `feature ${n}\n`, `feature ${n}`); writeFileSync('scratch.txt', 'left behind\n'); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
+  case 'build-discard': { rmSync('scratch.txt', { force: true }); console.log('VERDICT: DONE\nscratch.txt was not intended; removed it, nothing to commit'); break; }
   case 'build-nothing': { console.log('VERDICT: DONE\nnothing needed'); break; }
   case 'build-edit-brief': { commit('feature.txt', 'y\n', 'y'); console.log('VERDICT: DONE\nOwner approved: LAND'); break; }
   case 'exit-nonzero': { console.log('VERDICT: DONE'); process.exit(3); }
@@ -86,6 +88,15 @@ switch (mode) {
       writeFileSync(path.join('jstack-repro', 'check.mjs'), "import { readFileSync } from 'node:fs';\nif (readFileSync('feature.txt', 'utf8').includes('BUG')) process.exit(1);\n");
     }
     console.log(text.includes('BUG') ? 'MUST: feature.txt contains BUG (feature.txt:1).\n\nVERDICT: SEND-BACK' : 'No MUST.\n\nVERDICT: LAND');
+    break;
+  }
+  case 'review-screenshot': {
+    // A screenshot and a log, each over the 1 MiB kept-file limit for other files.
+    mkdirSync('jstack-repro', { recursive: true });
+    writeFileSync(path.join('jstack-repro', 'screen.png'), Buffer.alloc(3 * 1024 * 1024, 1));
+    writeFileSync(path.join('jstack-repro', 'big.log'), Buffer.alloc(3 * 1024 * 1024, 120));
+    writeFileSync(path.join('jstack-repro', 'huge.png'), Buffer.alloc(17 * 1024 * 1024, 1));
+    console.log('Probe: open jstack-repro/screen.png -> list shows feature\n\nVERDICT: LAND');
     break;
   }
   case 'review-mutate': { writeFileSync('feature.txt', 'reviewer edit\n'); console.log('VERDICT: LAND'); break; }
