@@ -111,8 +111,27 @@ test('no reader, a reader row that never reached the trace, and an edited reader
   assert.match(w.run('check', w.t, '--plan', w.p).all, /no reader in the log: run `jstack trace read`/);
   w.read();
   assert.match(w.run('check', w.t, '--plan', w.p).all, /reader rows RD1 appear neither in the table nor under "## Reader diff"/);
-  writeFileSync(`${w.t}.reader.md`, 'Gaps: 0\n');
-  assert.match(w.run('check', w.t, '--plan', w.p).all, /reader at .* its output file trace\.md\.reader\.md is missing or changed/);
+  writeFileSync(path.join(`${w.t}.readers`, '001.md'), 'Gaps: 0\n');
+  assert.match(w.run('check', w.t, '--plan', w.p).all, /reader at .* its output file trace\.md\.readers\/001\.md is missing or changed/);
+});
+
+test('two reader rounds each keep their own output, so the check still passes after the second', () => {
+  const w = workspace(); measured(w);
+  const again = w.read();
+  assert.equal(again.code, 0, again.all);
+  assert.match(again.all, /trace\.md\.readers\/002\.md/);
+  for (const n of ['001.md', '002.md']) assert.ok(existsSync(path.join(`${w.t}.readers`, n)), n);
+  const r = w.run('check', w.t, '--plan', w.p);
+  assert.equal(r.code, 0, r.all);
+  assert.match(r.all, /2 readers/);
+});
+
+test('a numbered reader output that was edited fails even though the agent record still holds the original', () => {
+  const w = workspace(); measured(w);
+  const reader = readFileSync(`${w.t}.jsonl`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.type === 'reader');
+  assert.ok(reader.agentDir && existsSync(path.join(reader.agentDir, 'output.md')), 'the agent record keeps the reader output');
+  writeFileSync(path.join(`${w.t}.readers`, '001.md'), 'edited\n');
+  assert.match(w.run('check', w.t, '--plan', w.p).all, /trace\.md\.readers\/001\.md is missing or changed/);
 });
 
 test('G1: an uncited plan line, a missing id, a negative claim without an absence row, an unquoted and an invented result fail', () => {

@@ -16,7 +16,7 @@ import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
 import { runAgent } from '../lib/agent.mjs';
-import { DEFAULT_READER, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, seedAnchor } from '../lib/trace.mjs';
+import { DEFAULT_READER, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
 
 const USAGE = `usage: jstack <command> [options]
 
@@ -136,7 +136,7 @@ function cmdStart(argv) {
   if (o.trace) {
     const dir = path.resolve(o.trace); const dest = path.join(paths.dir, 'trace');
     const t = path.join(dir, 'trace.md');
-    const files = [t, logFile(t), `${t}.probes`, readerFile(t), path.join(dir, 'probes.sh'), path.join(dir, 'plan.md')].filter((f) => existsSync(f));
+    const files = [t, logFile(t), `${t}.probes`, readersDir(t), readerFile(t), path.join(dir, 'probes.sh'), path.join(dir, 'plan.md')].filter((f) => existsSync(f));
     mkdirSync(dest, { recursive: true });
     for (const f of files) cpSync(f, path.join(dest, path.basename(f)), { recursive: true });
     seedAnchor(path.join(dest, 'trace.md'));
@@ -489,7 +489,7 @@ async function main() {
           r = logReader(trace, { text: a.text, model, agentDir: a.dir });
         }
         if (!r.ok) { out('trace read: refused'); return fail(r); }
-        return out(`trace read: ${r.entry.model} at ${r.entry.at}; output kept in ${readerFile(trace)}`);
+        return out(`trace read: ${r.entry.model} at ${r.entry.at}; output kept in ${r.entry.out} (latest copy: ${path.basename(readerFile(trace))})`);
       }
       if (sub === 'check') {
         if (!o.plan) throw new Error('trace check needs --plan <plan.md>');
