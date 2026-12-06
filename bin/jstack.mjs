@@ -48,7 +48,8 @@ const USAGE = `usage: jstack <command> [options]
   integrate <task>            fast-forward the base branch to the accepted tip
   note <task> --kind decision|observation|proposal|question --source "<who, when>" "<text>"
                               all four kinds reach each Lead, with kind and source; only a new
-                              decision triggers a fresh Lead at a standing PARK/STOP (not approval)
+                              owner-sourced decision (source starts with owner) gets a standing
+                              PARK/STOP a fresh Lead; it does not itself lift the PARK
   handoff <task>              sourced continuation summary for a fresh session
   search <query> [--project P]
   tasks [--project P]

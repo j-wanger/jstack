@@ -1,4 +1,5 @@
 // Done check for jstack B2-1: a note recorded with `jstack note` reaches the next Lead.
+// Origin: B2-1
 // Run from a jstack checkout: node --test <this file>. Uses that checkout's own test fixture.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
