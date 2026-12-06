@@ -83,6 +83,12 @@ fs.renameSync = function(a, b) {
   if (b === process.env.KILL_TASK) process.kill(process.pid, 'SIGKILL');
   return result;
 };
+const append = fs.appendFileSync;
+fs.appendFileSync = function(file, ...args) {
+  const result = append(file, ...args);
+  if (file === process.env.KILL_TASK) process.kill(process.pid, 'SIGKILL');
+  return result;
+};
 syncBuiltinESMExports();
 `);
   const killed = (target, ...args) => spawnSync(process.execPath, ['--import', hook, NANA, ...args], {
@@ -111,4 +117,55 @@ syncBuiltinESMExports();
   assert.equal(json(path.join(f.taskDir, 'runs', '001-build', 'run.json')).noProgressSecs, 900);
   assert.equal(f.nana('review', 't1', '--wait').code, 0);
   assert.deepEqual(events(f).filter(e => e.kind === 'budget'), recorded, 'launches do not create extra events');
+});
+
+// Origin: B2-4, review 004 MUST 1: replacing the log erased a concurrent build-ended event.
+test('budget recording and recovery preserve a concurrent event append', T, () => {
+  const storeUrl = new URL('../lib/store.mjs', import.meta.url).href;
+  for (const recover of [false, true]) {
+    const f = fixture([]);
+    const eventFile = path.join(f.taskDir, 'events.jsonl');
+    const taskFile = path.join(f.taskDir, 'task.json');
+    const before = readFileSync(eventFile, 'utf8');
+    const hook = path.join(f.root, 'concurrent-event.mjs');
+    const writer = `import { event } from ${JSON.stringify(storeUrl)};
+event(${JSON.stringify({ events: eventFile, dir: f.taskDir })}, 'build-ended', { run: '001-build', outcome: 'completed', source: 'concurrent supervisor' });`;
+    writeFileSync(hook, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { spawnSync } from 'node:child_process';
+const rename = fs.renameSync, append = fs.appendFileSync;
+let injected = false;
+function inject(target) {
+  if (target !== ${JSON.stringify(eventFile)} || injected) return;
+  injected = true;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e',
+    ${JSON.stringify(writer)}
+  ], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(r.stderr);
+}
+fs.renameSync = function(a, b) {
+  inject(b);
+  const result = rename(a, b);
+  if (b === process.env.KILL_TASK) process.kill(process.pid, 'SIGKILL');
+  return result;
+};
+fs.appendFileSync = function(file, ...args) { inject(file); return append(file, ...args); };
+syncBuiltinESMExports();
+`);
+    const call = (args, kill = false) => spawnSync(process.execPath, ['--import', hook, NANA, ...args], {
+      env: { ...f.env, ...(kill ? { KILL_TASK: taskFile } : {}) }, encoding: 'utf8', timeout: 120000,
+    });
+    const args = ['budget', 't1', '--command-wait-secs', '187', '--reason', 'owner: remote job latency'];
+    if (recover) assert.equal(call(args, true).signal, 'SIGKILL');
+    const r = call(recover ? ['status', 't1', '--json'] : args);
+    assert.equal(r.status, 0, r.stderr);
+    const text = readFileSync(eventFile, 'utf8');
+    assert.ok(text.startsWith(before), 'all earlier lines remain unchanged and in order');
+    const added = text.slice(before.length).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(added.map(e => e.kind), ['build-ended', 'budget'], 'the concurrent append survives before the budget event');
+    assert.equal(added[0].source, 'concurrent supervisor');
+    assert.equal(added[1].after.commandWaitSecs, 187);
+    assert.equal(f.nana('status', 't1').code, 0);
+    assert.equal(readFileSync(eventFile, 'utf8'), text, 'completed recovery adds nothing');
+  }
 });
