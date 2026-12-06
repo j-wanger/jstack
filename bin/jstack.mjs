@@ -257,7 +257,28 @@ async function cmdDrive(ctx, o) {
   // read-only Lead and carries out its call. Failed checks go straight back to the builder.
   const deadline = o['timeout-secs'] ? Date.now() + Number(o['timeout-secs']) * 1000 : 0;
   const land = !o['no-land'];
-  let lastTipRepaired = null;
+  // Repair guard. Progress is not only a new commit: a new completed review or check record at the
+  // tip, or a new owner decision, also counts, and so does a repair build that reported DONE (it may
+  // have gathered evidence only). A repair at the same tip with nothing new since the last repair
+  // started stops, so no path repeats without bound.
+  const evidenceAt = (c, tip) => JSON.stringify([tip,
+    listRuns(c.paths).filter((r) => r.name.endsWith('review') && r.end?.outcome === 'completed' && r.end.revision === tip).length,
+    readJsonOrNull(path.join(c.paths.checks, `${tip}.json`))?.ranAt ?? null,
+    readDecisions(c.paths).filter((d) => d.by === 'owner').length]);
+  let lastRepair = null; // { mark, run } for the last repair build this drive started
+  const repair = (c, s, opts) => {
+    const mark = evidenceAt(c, s.tip);
+    if (lastRepair?.mark === mark) return `two repairs in a row at ${s.tip.slice(0, 12)} with nothing new in between (no new commit, review, check result or owner decision); diagnose or replan`;
+    lastRepair = { mark, run: startBuild(c, opts).runName };
+    return null;
+  };
+  // The last repair changed nothing drive can see and did not report DONE.
+  const repairStalled = (c, s) => {
+    if (lastRepair?.mark !== evidenceAt(c, s.tip)) return false;
+    const e = listRuns(c.paths).find((r) => r.name === lastRepair.run)?.end;
+    return !(e?.outcome === 'completed' && e.reportVerdict === 'DONE');
+  };
+  const NO_PROGRESS = 'the last repair made no new commit, review, check result or owner decision, and did not report DONE; diagnose or replan';
   let commitNudged = false;
   const stopped = (why) => out(`drive: stopped — ${why}`);
   // Reviews this drive launched. One that never started (its checkout or launch failed) is not
@@ -324,15 +345,16 @@ async function cmdDrive(ctx, o) {
       }
       const checksOnly = s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');
       if (checksOnly) {
-        if (lastTipRepaired === s.tip) return stopped('the last repair made no new commit; diagnose or replan');
-        lastTipRepaired = s.tip;
-        startBuild(fresh); continue;
+        if (repairStalled(fresh, s)) return stopped(NO_PROGRESS);
+        const why = repair(fresh, s);
+        if (why) return stopped(why);
+        continue;
       }
       const stop = stopFor(fresh, s);
       if (stop) {
         // The conflict computation is locked, but Lead/build runs acquire their own locks.
         if (mergeLocked) { releaseLock(fresh.paths, 'base-merge'); mergeLocked = false; }
-        if (lastTipRepaired === s.tip) return stopped('the last repair made no new commit; diagnose or replan');
+        if (repairStalled(fresh, s)) return stopped(NO_PROGRESS);
         const standing = standingCall(fresh.paths, s.tip, stop.kind, s.baseHead);
         if (standing) {
           stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at ${stop.kind}; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
@@ -342,15 +364,15 @@ async function cmdDrive(ctx, o) {
         const r = await runLead(fresh, stop, s);
         if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem}); see ${r.dir}`);
         out(`drive: Lead decided ${r.decision} (${r.dir})`);
-        if (r.decision === 'BUILD') { lastTipRepaired = s.tip; startBuild(fresh, { lead: r.body }); continue; }
+        if (r.decision === 'BUILD') { const why = repair(fresh, s, { lead: r.body }); if (why) return stopped(why); continue; }
         if (r.decision === 'REVIEW') {
           if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
           let c = s.acceptance?.checks ? readJsonOrNull(path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
           if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
             // Failing checks go back to the builder before any review is spent.
-            lastTipRepaired = s.tip;
-            startBuild(fresh, { lead: `The Lead asked for a re-review, but the declared checks fail at ${s.tip}. Fix the change so they pass; do not edit a check to make it pass. Bounded check output (data):\n\n${c.results.filter((x) => x.exit !== 0 || x.timedOut).map((x) => `$ ${x.command}\nexit ${x.exit}\n${x.tail}`).join('\n\n')}${c.problems.length ? `\n\nProblems: ${c.problems.join('; ')}` : ''}` });
+            const why = repair(fresh, s, { lead: `The Lead asked for a re-review, but the declared checks fail at ${s.tip}. Fix the change so they pass; do not edit a check to make it pass. Bounded check output (data):\n\n${c.results.filter((x) => x.exit !== 0 || x.timedOut).map((x) => `$ ${x.command}\nexit ${x.exit}\n${x.tail}`).join('\n\n')}${c.problems.length ? `\n\nProblems: ${c.problems.join('; ')}` : ''}` });
+            if (why) return stopped(why);
             continue;
           }
           review(fresh, { again: true }); continue;
