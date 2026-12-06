@@ -42,3 +42,11 @@ test('a repair that changes nothing and does not report DONE still stops before 
   assert.deepEqual(f.calls().map((c) => c.mode), ['build-ok', 'review-sendback', 'empty']);
   assert.equal(f.leadCalls().length, 1);
 });
+
+test('a new completed review at the tip after a no-commit repair is progress, so the next repair may start (review count in the mark)', T, () => {
+  const f = fixture(['build-ok', 'review-sendback', 'build-nothing', 'review-sendback', 'build-ok', 'review-land'], { lead: ['build', 'review', 'build'] });
+  const d = f.nana('drive', 't1');
+  assert.equal(f.calls().length, 6, d.all);
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.doesNotMatch(d.out, /two repairs in a row/);
+});

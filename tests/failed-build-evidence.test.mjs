@@ -71,3 +71,29 @@ test('uncommitted changes after a failed build still block newer evidence', T, (
   writeFileSync(path.join(f.worktree, 'stray.txt'), 'x\n');
   assert.equal(f.status().state, 'failed');
 });
+
+test('checks recorded before the failed build do not count, even with a later LAND review', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'review-land']);
+  f.nana('build', 't1', '--wait'); f.nana('check', 't1');
+  f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  assert.equal(f.status().state, 'failed');
+  f.nana('review', 't1', '--wait');
+  assert.equal(f.status().state, 'failed', JSON.stringify(f.status()));
+});
+
+test('after a failed build, a LAND review and checks, drive merges a moved base and still lands', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'review-land']);
+  f.nana('build', 't1', '--wait');
+  const reviewed = f.status().tip;
+  f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  assert.equal(f.status().state, 'accepted');
+  writeFileSync(path.join(f.repo, 'other.txt'), 'other\n'); f.g('add', 'other.txt'); f.g('commit', '-q', '-m', 'main moved');
+  const newBase = f.g('rev-parse', 'main');
+  assert.equal(f.status().state, 'base-moved');
+  const d = f.nana('drive', 't1');
+  assert.equal(f.status().state, 'integrated', d.all);
+  const tip = f.g('rev-parse', 'main');
+  assert.deepEqual(f.g('rev-parse', `${tip}^1`, `${tip}^2`).split('\n'), [reviewed, newBase]);
+  assert.equal(f.calls().length, 3, 'no new build or review was spent');
+});
