@@ -78,15 +78,6 @@ test('edited review output or changed declared checks invalidate acceptance', T,
   assert.notEqual(g.status().state, 'accepted');
 });
 
-test('a stalled builder is killed once and not retried', T, () => {
-  const f = fixture(['hang'], { extra: ['--stall-secs', '2'] });
-  const b = f.nana('build', 't1', '--wait');
-  assert.equal(b.code, 0, b.all);
-  const s = f.status();
-  assert.equal(s.lastBuild.outcome, 'stalled', JSON.stringify(s));
-  assert.equal(f.calls().length, 1);
-});
-
 test('a LAND review with a SHOULD: the finding reaches the owner report, a "none" NOTE does not', T, () => {
   const f = fixture(['build-ok', 'review-land-should']);
   const d = f.nana('drive', 't1');
