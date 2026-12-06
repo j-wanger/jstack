@@ -3,7 +3,7 @@
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, recordBudgetChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
@@ -623,9 +623,7 @@ async function main() {
       if (!Object.keys(changes).length) throw new Error('budget needs at least one limit');
       const ctx = ctxOf(o._[0]);
       const before = { ...ctx.record.budget };
-      ctx.record.budget = { ...before, ...changes };
-      writeJsonAtomic(ctx.paths.task, ctx.record);
-      event(ctx.paths, 'budget', { before, after: ctx.record.budget, reason: o.reason });
+      recordBudgetChange(ctx, { ...before, ...changes }, o.reason);
       return out(`budget: ${Object.entries(changes).map(([key, value]) => `${key} ${before[key] ?? 'default'}→${value}`).join(', ')} (${o.reason}); applies from the next run, not active runs`);
     }
     default: throw new Error(`unknown command ${cmd}\n${USAGE}`);

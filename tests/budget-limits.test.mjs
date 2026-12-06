@@ -2,11 +2,12 @@
 // applied from the next run and never to an active one. Run from a jstack checkout: node --test <this file>.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const { fixture, until } = await import(pathToFileURL(path.join(process.cwd(), 'tests', 'helpers.mjs')).href);
+const { fixture, until, NANA } = await import(pathToFileURL(path.join(process.cwd(), 'tests', 'helpers.mjs')).href);
 const T = { timeout: 180000 };
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const events = (f) => readFileSync(path.join(f.taskDir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -64,4 +65,50 @@ test('a limit changed during an active build does not change that build', T, asy
   f.nana('budget', 't1', '--no-progress-secs', '600', '--reason', 'owner: shorter window');
   assert.equal(json(runFile).noProgressSecs, before, 'the active run keeps its limit');
   f.nana('cancel', 't1');
+});
+
+// Origin: B2-4, review 002 MUST 1: SIGKILL after task.json rename lost the budget event.
+test('an interrupted budget save is recorded exactly once before readers use the limit', T, () => {
+  const f = fixture(['build-bug', 'review-sendback']);
+  const taskFile = path.join(f.taskDir, 'task.json');
+  const eventFile = path.join(f.taskDir, 'events.jsonl');
+  const before = json(taskFile).budget;
+  const eventBefore = readFileSync(eventFile, 'utf8');
+  const hook = path.join(f.root, 'kill-after-save.mjs');
+  writeFileSync(hook, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const rename = fs.renameSync;
+fs.renameSync = function(a, b) {
+  const result = rename(a, b);
+  if (b === process.env.KILL_TASK) process.kill(process.pid, 'SIGKILL');
+  return result;
+};
+syncBuiltinESMExports();
+`);
+  const killed = (target, ...args) => spawnSync(process.execPath, ['--import', hook, NANA, ...args], {
+    env: { ...f.env, KILL_TASK: target }, encoding: 'utf8', timeout: 120000,
+  });
+  const reason = 'owner: measured edit gaps justify fifteen minutes';
+  const change = killed(taskFile, 'budget', 't1', '--no-progress-secs', '900', '--reason', reason);
+  assert.equal(change.signal, 'SIGKILL');
+  assert.equal(json(taskFile).budget.noProgressSecs, 900);
+  assert.equal(readFileSync(eventFile, 'utf8'), eventBefore, 'killed between task save and event write');
+
+  // Kill recovery after the event is saved but before it can clear its pending intent.
+  const recovery = killed(eventFile, 'status', 't1', '--json');
+  const recorded = events(f).filter(e => e.kind === 'budget');
+  assert.equal(recorded.length, 1, 'a reader recovers the missing event before exposing the budget');
+  assert.equal(recovery.signal, 'SIGKILL');
+  assert.deepEqual(recorded[0].before, before);
+  assert.deepEqual(recorded[0].after, json(taskFile).budget);
+  assert.equal(recorded[0].reason, reason);
+  for (const command of ['status', 'report']) {
+    const r = f.nana(command, 't1', '--json');
+    assert.equal(r.code, 0, r.all);
+    assert.deepEqual(JSON.parse(r.out).budgetEvents, recorded.map(({ kind, ...e }) => e), 'recovery must not duplicate the event');
+  }
+  assert.equal(f.nana('build', 't1', '--wait').code, 0);
+  assert.equal(json(path.join(f.taskDir, 'runs', '001-build', 'run.json')).noProgressSecs, 900);
+  assert.equal(f.nana('review', 't1', '--wait').code, 0);
+  assert.deepEqual(events(f).filter(e => e.kind === 'budget'), recorded, 'launches do not create extra events');
 });
