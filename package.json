@@ -8,6 +8,6 @@
   "bin": { "jstack": "bin/jstack.mjs" },
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test --test-concurrency=4 tests/*.test.mjs"
+    "test": "node --test --test-concurrency=4 tests/*.test.mjs tests/repro/*.test.mjs"
   }
 }
