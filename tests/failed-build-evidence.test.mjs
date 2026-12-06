@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import * as path from 'node:path';
+import { fixture } from './helpers.mjs';
+
+const T = { timeout: 90000 };
+
+// status: a failed build does not hide newer acceptance evidence at the same tip.
+
+test('checks and a LAND review after a failed build at the same tip are accepted, and drive lands (run 6b P8)', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'review-land']);
+  f.nana('build', 't1', '--wait');
+  const tip = f.status().tip;
+  f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  const failed = f.status();
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.tip, tip);
+  assert.equal(f.nana('check', 't1').code, 0);
+  assert.equal(failed.state, f.status().state, 'checks alone are not enough');
+  f.nana('review', 't1', '--wait');
+  const s = f.status();
+  assert.equal(s.state, 'accepted', JSON.stringify(s));
+  assert.ok(s.notes.some((n) => n.includes('002-build')), s.notes.join('\n'));
+  const d = f.nana('drive', 't1');
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.equal(f.g('rev-parse', 'main'), tip);
+  assert.equal(f.leadCalls().length, 0);
+});
+
+test('a failed build with no evidence newer than it stays failed', T, () => {
+  const f = fixture(['build-ok', 'review-land', 'exit-nonzero']);
+  f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  assert.equal(f.status().state, 'accepted');
+  f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  assert.equal(f.status().state, 'failed');
+});
+
+test('a review after the failed build at another revision does not count', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'review-land']);
+  f.nana('build', 't1', '--wait');
+  const tip = f.status().tip;
+  f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  // The review is of a later commit; the worktree then returns to the failed build's tip.
+  f.wg('commit', '-q', '--allow-empty', '-m', 'other revision');
+  f.nana('review', 't1', '--wait');
+  f.wg('reset', '-q', '--hard', tip);
+  f.nana('check', 't1');
+  const s = f.status();
+  assert.equal(s.tip, tip);
+  assert.equal(s.state, 'failed', JSON.stringify(s));
+});
+
+test('a failed build that moved the tip leaves the new tip failed, even with checks and a review after it', T, () => {
+  const f = fixture(['build-ok', 'review-land', 'build-commit-fail', 'review-land']);
+  f.nana('build', 't1', '--wait'); f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  const reviewed = f.status().tip;
+  f.nana('build', 't1', '--wait', '--message', 'one more change');
+  const moved = f.status();
+  assert.notEqual(moved.tip, reviewed);
+  assert.equal(moved.state, 'failed');
+  f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  assert.equal(f.status().state, 'failed');
+});
+
+test('uncommitted changes after a failed build still block newer evidence', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'review-land']);
+  f.nana('build', 't1', '--wait'); f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  assert.equal(f.status().state, 'accepted');
+  writeFileSync(path.join(f.worktree, 'stray.txt'), 'x\n');
+  assert.equal(f.status().state, 'failed');
+});

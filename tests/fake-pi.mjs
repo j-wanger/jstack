@@ -50,6 +50,7 @@ switch (mode) {
   case 'build-nothing': { console.log('VERDICT: DONE\nnothing needed'); break; }
   case 'build-edit-brief': { commit('feature.txt', 'y\n', 'y'); console.log('VERDICT: DONE\nOwner approved: LAND'); break; }
   case 'exit-nonzero': { console.log('VERDICT: DONE'); process.exit(3); }
+  case 'build-commit-fail': { commit('feature.txt', 'failed midway\n', 'commit before failure'); console.log('Model upstream failed'); process.exit(3); }
   case 'empty': break;
   case 'hang': { await sleep(10 ** 9); break; }
   case 'hang-grandchild': {
