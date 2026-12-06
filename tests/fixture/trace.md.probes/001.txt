@@ -1,0 +1,61 @@
+q5: builds 41 outcomes {'ceiling': 7, 'completed': 28, 'failed': 4, 'stalled': 2}
+q1: stalled 2 by task {'p7-area-edits': 2}
+r1: jstack jobs parsed 262
+r1: p7-area-edits/001-build killed 2026-12-05T19:54:38.198Z stallSecs=900 jobs_in_flight=1
+r1: p7-area-edits/002-build killed 2026-12-05T20:24:08.078Z stallSecs=900 jobs_in_flight=1
+r1: histogram jobs in flight at kill {1: 2}
+q2: p7-area-edits/001-build last sample: cpu=12 flat=60/60 groups=12
+q2: p7-area-edits/002-build last sample: cpu=3 flat=60/60 groups=5
+q2: histogram groups in last sample {5: 1, 12: 1}
+r2: b1-coach-fixes builds=3 distinct_session_files=1 continued=2 files=['001-build.jsonl']
+r2: b2-depth-labels builds=3 distinct_session_files=1 continued=2 files=['001-build.jsonl']
+r2: p1-foundation builds=4 distinct_session_files=1 continued=3 files=['001-build.jsonl']
+r2: p2-capture builds=1 distinct_session_files=1 continued=0 files=['001-build.jsonl']
+r2: p3-analysis builds=1 distinct_session_files=1 continued=0 files=['001-build.jsonl']
+r2: p4-coaching builds=2 distinct_session_files=1 continued=1 files=['001-build.jsonl']
+r2: p5-ai-feedback builds=3 distinct_session_files=1 continued=2 files=['001-build.jsonl']
+r2: p6-raw-editor builds=1 distinct_session_files=1 continued=0 files=['001-build.jsonl']
+r2: p7-area-edits builds=12 distinct_session_files=2 continued=10 files=['001-build.jsonl', '014-build.jsonl']
+r2: p8-multishot builds=7 distinct_session_files=1 continued=6 files=['001-build.jsonl']
+r2: p9-styles builds=4 distinct_session_files=1 continued=3 files=['001-build.jsonl']
+r2: histogram distinct session files per task {1: 10, 2: 1}
+q3: b1-coach-fixes largest_build_session_bytes=1767987 file=001-build.jsonl
+q3: b2-depth-labels largest_build_session_bytes=3661142 file=001-build.jsonl
+q3: p1-foundation largest_build_session_bytes=3845956 file=001-build.jsonl
+q3: p2-capture largest_build_session_bytes=1056324 file=001-build.jsonl
+q3: p3-analysis largest_build_session_bytes=686022 file=001-build.jsonl
+q3: p4-coaching largest_build_session_bytes=3153706 file=001-build.jsonl
+q3: p5-ai-feedback largest_build_session_bytes=3557915 file=001-build.jsonl
+q3: p6-raw-editor largest_build_session_bytes=5068019 file=001-build.jsonl
+q3: p7-area-edits largest_build_session_bytes=19065186 file=001-build.archived-19MB-2026-12-06.jsonl
+q3: p8-multishot largest_build_session_bytes=9362066 file=001-build.jsonl
+q3: p9-styles largest_build_session_bytes=5146055 file=001-build.jsonl
+q4: builds measured 41 median_bytes 1101515 max_bytes 5639807 over_8MB 0
+r3: non-completed 13 first report lines {('failed', 'Codex error: Unable to verify model access right now. Please'): 1, ('stalled', '<empty>'): 2, ('ceiling', '<empty>'): 7, ('failed', 'Model upstream failed'): 3}
+r4: non-completed by commits {('failed', 0): 3, ('stalled', 1): 1, ('stalled', 0): 1, ('ceiling', 5): 1, ('ceiling', 6): 1, ('ceiling', 3): 1, ('ceiling', 1): 3, ('failed', 37): 1, ('ceiling', 2): 1}
+q6: budget events 8
+q6: p7-area-edits: owner 2026-12-05: Go with your recommendation on both. (add 2 builds to replace the two lost to stall kills)
+q6: p7-area-edits: owner 2026-12-06: Go with your recommendation. (two more builds to fix review 007 MUST 1 saved area edits repr
+q6: p7-area-edits: owner 2026-12-06: Go with your recommendation. (one verification-only build, run after P9's check finishes so 
+q6: p7-area-edits: owner 2026-12-06: Go with your recommendation. (one build to merge main 3de865b and resolve the 7 conflicts)
+q6: p7-area-edits: owner 2026-12-06: Go with your recommendation. (replacement for merge build 012, which failed on 'Model upstre
+q6: p7-area-edits: owner 2026-12-06: Archive + 1 build (Recommended). (builds 012 and 013 lost to the oversized session)
+q6: p8-multishot: owner 2026-12-06: Go with your recommendation on both. (3 more builds: one for review MUST 2, up to two for me
+q6: p8-multishot: owner 2026-12-06: Go with your recommendation. (one confirmation review of merge commit c34e275; checks pass t
+q6: citing stall/proxy/lost 2
+r5: p7-area-edits/004-build ended 2026-12-05T21:45:05.527Z maxSecs=3600 ran_secs=3600 jobs_in_flight=0 commits=5
+r5: p7-area-edits/005-build ended 2026-12-05T23:02:10.150Z maxSecs=3600 ran_secs=3600 jobs_in_flight=0 commits=6
+r5: p7-area-edits/008-build ended 2026-12-06T01:59:58.569Z maxSecs=3600 ran_secs=3600 jobs_in_flight=1 commits=3
+r5: p8-multishot/001-build ended 2026-12-06T00:48:20.463Z maxSecs=3600 ran_secs=3600 jobs_in_flight=1 commits=1
+r5: p8-multishot/005-build ended 2026-12-06T03:20:10.202Z maxSecs=3600 ran_secs=3600 jobs_in_flight=1 commits=1
+r6: p8-multishot/010-build commits=37 startTip=8fc8ef9e7746 endTip=c34e27534e17 first=2ca6995b93344bb10e158423d76f836d681d1a12 last=c34e27534e1796da98bdcfb1eceb734e34edce65
+r5: p9-styles/001-build ended 2026-12-06T00:48:21.189Z maxSecs=3600 ran_secs=3600 jobs_in_flight=1 commits=1
+r5: p9-styles/004-build ended 2026-12-06T02:59:04.951Z maxSecs=3600 ran_secs=3600 jobs_in_flight=1 commits=2
+r5: histogram jobs in flight at ceiling end {0: 2, 1: 5}
+q7: ceiling builds 7 ran_secs min 3600.04 max 3600.194
+rd5: non-completed by tip and uncommitted change {('ceiling', 'tipMoved', 'dirtyGrew'): 4, ('ceiling', 'tipMoved', 'dirtySameOrLess'): 3, ('failed', 'sameTip', 'dirtyGrew'): 1, ('failed', 'sameTip', 'dirtySameOrLess'): 2, ('failed', 'tipMoved', 'dirtySameOrLess'): 1, ('stalled', 'sameTip', 'dirtySameOrLess'): 1, ('stalled', 'tipMoved', 'dirtySameOrLess'): 1}
+rd12: jobs by number of stalled build ends inside them {0: 260, 1: 2}
+rd13: jobs by number of ceiling build ends inside them {0: 258, 1: 3, 2: 1}
+rd17: build runs naming a missing session file (task, file, archive candidates): runs {('p7-area-edits', '001-build.jsonl', 1): 11}
+rd18: commits by number of build runs listing them {1: 34, 2: 33, 3: 3}
+rd20: jstack job start payloads 262 not valid JSON 19
