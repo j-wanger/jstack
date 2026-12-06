@@ -1,3 +1,4 @@
+// Origin: B2-2
 // Done check for jstack B2-2: a build is stopped only when it stops making progress, never at a fixed run time.
 // Run from a jstack checkout: node --test <this file>. Uses that checkout's tests/helpers.mjs fixture and
 // its own fake builder (fake-builder.mjs beside this file). Limits: no-progress window 3 s, command wait 8 s;

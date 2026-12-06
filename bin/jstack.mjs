@@ -440,7 +440,11 @@ async function main() {
     case 'build': {
       const o = parse(argv, { message: 'str', wait: 'bool', 'max-secs': 'str' });
       const ctx = ctxOf(o._[0]);
-      const r = startBuild(ctx, { message: o.message ?? null, maxSecs: o['max-secs'] ? int(o['max-secs'], 'max-secs') : undefined });
+      if (o['max-secs'] !== undefined) {
+        int(o['max-secs'], 'max-secs');
+        process.stderr.write('warning: build --max-secs is deprecated and ignored; builds use task no-progress and command-wait limits\n');
+      }
+      const r = startBuild(ctx, { message: o.message ?? null });
       out(`build ${r.runName} started (supervisor ${r.supervisorPid}); output ${path.join(r.runDir, 'report.md')}`);
       if (o.wait) { await waitRun(ctx.paths); out(formatStatus(deriveStatus(ctxOf(o._[0])))); }
       return;
