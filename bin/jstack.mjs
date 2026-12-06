@@ -62,6 +62,10 @@ const USAGE = `usage: jstack <command> [options]
                               Recorded before/after with the reason; applies from the next run,
                               never to an active run. --stall-secs is for reviews only;
                               builds use --no-progress-secs. There is no build-seconds limit.
+                              Build slots sum the classes shown by status/report: unchanged infrastructure
+                              failures cost 0; partial-progress, repair, repetition, no-change and unknown cost 1.
+                              Evidence-only costs 1, or 0 if nothing new precedes the next build.
+                              One completed commit-less nudge is exempt; imported base history is not builder work.
   brief-template              print a compact brief template
   trace commit <trace.md>     freeze the H and M rows' predictions (cost, predicted) in <trace.md>.jsonl
   trace probe <trace.md> --run "sh probes.sh <data dir>"
