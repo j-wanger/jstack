@@ -55,7 +55,13 @@ const USAGE = `usage: jstack <command> [options]
   handoff <task>              sourced continuation summary for a fresh session
   search <query> [--project P]
   tasks [--project P]
-  budget <task> --max-builds N|--max-reviews N --reason "<why>"
+  budget <task> [--max-builds N] [--max-reviews N]
+         [--no-progress-secs N] [--command-wait-secs N] [--session-max-bytes N]
+         [--review-secs N] [--stall-secs N] --reason "<why>"
+                              set at least one limit; positive whole numbers only (seconds <= 2147483).
+                              Recorded before/after with the reason; applies from the next run,
+                              never to an active run. --stall-secs is for reviews only;
+                              builds use --no-progress-secs. There is no build-seconds limit.
   brief-template              print a compact brief template
   trace commit <trace.md>     freeze the H and M rows' predictions (cost, predicted) in <trace.md>.jsonl
   trace probe <trace.md> --run "sh probes.sh <data dir>"
@@ -595,15 +601,32 @@ async function main() {
       return;
     }
     case 'budget': {
-      const o = parse(argv, { 'max-builds': 'str', 'max-reviews': 'str', reason: 'str' });
-      if (!o.reason) throw new Error('--reason is required: a budget change is a recorded decision');
+      const limits = {
+        'max-builds': 'maxBuilds', 'max-reviews': 'maxReviews',
+        'no-progress-secs': 'noProgressSecs', 'command-wait-secs': 'commandWaitSecs',
+        'session-max-bytes': 'sessionMaxBytes', 'review-secs': 'reviewSecs', 'stall-secs': 'stallSecs',
+      };
+      const o = parse(argv, Object.assign(Object.create(null), Object.fromEntries(Object.keys(limits).map((key) => [key, 'str'])), { reason: 'str' }));
+      if (!o.reason?.trim()) throw new Error('--reason is required: a budget change is a recorded decision');
+      if (o._.length !== 1) throw new Error('budget needs exactly one task');
+      const changes = {};
+      for (const [option, key] of Object.entries(limits)) {
+        if (o[option] === undefined) continue;
+        const value = int(o[option], option);
+        // Keep seconds representable by a signed 32-bit millisecond timer, even if a
+        // future consumer schedules the limit directly rather than polling it.
+        if (option.endsWith('-secs') && value > Math.floor(2147483647 / 1000)) {
+          throw new Error(`--${option} must be at most 2147483 seconds`);
+        }
+        changes[key] = value;
+      }
+      if (!Object.keys(changes).length) throw new Error('budget needs at least one limit');
       const ctx = ctxOf(o._[0]);
       const before = { ...ctx.record.budget };
-      if (o['max-builds']) ctx.record.budget.maxBuilds = int(o['max-builds'], 'max-builds');
-      if (o['max-reviews']) ctx.record.budget.maxReviews = int(o['max-reviews'], 'max-reviews');
+      ctx.record.budget = { ...before, ...changes };
       writeJsonAtomic(ctx.paths.task, ctx.record);
       event(ctx.paths, 'budget', { before, after: ctx.record.budget, reason: o.reason });
-      return out(`budget: builds ${ctx.record.budget.maxBuilds}, reviews ${ctx.record.budget.maxReviews} (${o.reason})`);
+      return out(`budget: ${Object.entries(changes).map(([key, value]) => `${key} ${before[key] ?? 'default'}→${value}`).join(', ')} (${o.reason}); applies from the next run, not active runs`);
     }
     default: throw new Error(`unknown command ${cmd}\n${USAGE}`);
   }
