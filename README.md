@@ -59,7 +59,7 @@ The plugin runs from a cached copy of the skills. After `/reflect` or `/correct`
 
 - Limits are advisory. Any shell can run `jstack budget` or edit `task.json`; the report lists every budget event. The Lead cannot raise them because it has no shell. Build a sandbox before any task with a remote or push credentials.
 - The Front, builder and reviewer hold shells; the level-A list binds them only in prose.
-- Fresh Leads may decide inconsistently; the decision log (`decisions.jsonl`) shows it. Nothing has run a live Lead yet.
+- Fresh Leads may decide inconsistently; the decision log (`decisions.jsonl`) shows it. Live Leads ran in run 6b and batch 2.
 - Deliberate tampering is out of scope. A review counts if its checkout's HEAD is the reviewed commit and git sees no tracked change; focused's content hashing, index-flag, replace-object and grafts defences were removed (2026-12-01).
 - Everything in nana-pi-focused's own limits below still applies: advisory isolation, evidence integrity is checked but not cryptographic, one runtime per role, no CI/push, and no parallel lanes inside one task (one builder per task). Separate tasks may run at once, at most one unintegrated task per repository (see `/build`).
 
