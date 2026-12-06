@@ -47,6 +47,36 @@ test('trace commit refuses a row id the gate cannot read back (OPEN-C1 reads as 
 });
 
 // Must preserve: the gate still refuses what it should.
+for (const result of ['default: 6 builds were evidence-only', 'no default; 21 paths']) {
+  test(`must preserve: an unmeasured claim is not a contract default: ${result}`, () => {
+    const t = copy();
+    writeFileSync(t.trace, readFileSync(t.trace, 'utf8').replace('default: B2-5 brief states both classes', result));
+    assert.ok(problems(t).some((x) => /^RD21: no successful probe/.test(x)), 'an unmeasured claim passed');
+  });
+}
+
+test('must preserve: the real reader fully bolded Gaps line is finished and its RD ids are checked', () => {
+  const t = copy();
+  const body = readFileSync(path.join(t.dir, 'trace.md.readers', '001.md'), 'utf8');
+  const realLine = '**Gaps: 15 open — RD1, RD2, RD3, RD4, RD5, RD6, RD7, RD8, RD9, RD10, RD12, RD13, RD17, RD18, RD20.**';
+  lib.logReader(t.trace, { text: body.replace(/^\*\*Gaps:.*$/m, realLine), model: lib.DEFAULT_READER });
+  assert.ok(!problems(t).some((x) => /no "Gaps: <n>" line/.test(x)), 'a real finished reader was rejected');
+  lib.logReader(t.trace, { text: body.replace(/^\*\*Gaps:.*$/m, realLine.replace('RD20.', 'RD999.')), model: lib.DEFAULT_READER });
+  assert.ok(problems(t).some((x) => /reader gap RD999/.test(x)), 'an unaccounted reader gap passed');
+});
+
+for (const early of ['**Gaps: 0**', 'Gaps: 0']) {
+  test(`must preserve: an early ${early} cannot hide an unfinished final summary`, () => {
+    const t = copy();
+    const body = readFileSync(path.join(t.dir, 'trace.md.readers', '001.md'), 'utf8');
+    lib.logReader(t.trace, {
+      text: `${early}\nProgress note\n${body.replace(/^\*\*Gaps:.*$/m, 'Gaps: 1 open — pending final assessment')}`,
+      model: lib.DEFAULT_READER,
+    });
+    assert.ok(problems(t).some((x) => /left 1 gaps open and names none by RD id/.test(x)), 'an unfinished final summary passed');
+  });
+}
+
 test('must preserve: a row that quotes a result no probe printed still fails', () => {
   const t = copy();
   writeFileSync(t.trace, readFileSync(t.trace, 'utf8').replace('`q7: ceiling builds 7 ran_secs min 3600.04 max 3600.194`', '`q7: ceiling builds 9 ran_secs min 1 max 2`'));
