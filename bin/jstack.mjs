@@ -24,7 +24,8 @@ const USAGE = `usage: jstack <command> [options]
         [--done "<cmd>"]... --check "<suite>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
-        [--max-builds N] [--max-reviews N] [--build-secs N] [--review-secs N] [--stall-secs N]
+        [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
+        [--review-secs N] [--stall-secs N]
                               create the task record, copy the brief, create the task worktree;
                               --trace refuses unless \`trace check\` passes on <dir>/trace.md and
                               <dir>/plan.md, then copies the trace files into the record;
@@ -99,7 +100,11 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 function cmdStart(argv) {
-  const o = parse(argv, { trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  if (o['build-secs'] !== undefined) {
+    int(o['build-secs'], 'build-secs');
+    process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');
+  }
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   if (Boolean(o.trace) === Boolean(o['no-data']?.trim())) throw new Error('start needs exactly one of --trace <dir> (a data trace that passes `jstack trace check`) or --no-data "<why no output reads a surface the change does not write>"');
   let traceCheck = null;
@@ -162,7 +167,8 @@ function cmdStart(argv) {
     playbook, dataTrace,
     budget: {
       maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
-      buildSecs: int(o['build-secs'], 'build-secs', 3600), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
+      noProgressSecs: int(o['no-progress-secs'], 'no-progress-secs', 1800),
+      commandWaitSecs: int(o['command-wait-secs'], 'command-wait-secs', 2700), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
       checkSecs: int(o['check-secs'], 'check-secs', 1800), stallSecs: int(o['stall-secs'], 'stall-secs', 300),
     },
     createdAt: now(),
