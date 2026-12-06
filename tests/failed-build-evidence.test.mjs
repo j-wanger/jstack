@@ -97,3 +97,33 @@ test('after a failed build, a LAND review and checks, drive merges a moved base 
   assert.deepEqual(f.g('rev-parse', `${tip}^1`, `${tip}^2`).split('\n'), [reviewed, newBase]);
   assert.equal(f.calls().length, 3, 'no new build or review was spent');
 });
+
+const moveBase = (f, name) => { writeFileSync(path.join(f.repo, name), `${name}\n`); f.g('add', name); f.g('commit', '-q', '-m', `main moved (${name})`); };
+
+test('after a failed build, evidence survives two base merges by drive, and drive lands', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'review-land']);
+  f.nana('build', 't1', '--wait');
+  f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  moveBase(f, 'one.txt');
+  f.nana('drive', 't1', '--no-land');
+  assert.equal(f.status().state, 'accepted', JSON.stringify(f.status()));
+  moveBase(f, 'two.txt');
+  const d = f.nana('drive', 't1');
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.equal(f.leadCalls().length, 0, d.all);
+  assert.equal(f.calls().length, 3, 'no new build or review was spent');
+});
+
+test('a commit on top of the drive base merge after a failed build stays failed', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'review-land']);
+  f.nana('build', 't1', '--wait');
+  f.nana('build', 't1', '--wait', '--message', 'gather evidence');
+  f.nana('check', 't1'); f.nana('review', 't1', '--wait');
+  moveBase(f, 'one.txt');
+  f.nana('drive', 't1', '--no-land');
+  assert.equal(f.status().state, 'accepted');
+  writeFileSync(path.join(f.worktree, 'extra.txt'), 'x\n'); f.wg('add', 'extra.txt'); f.wg('commit', '-q', '-m', 'hand commit');
+  f.nana('check', 't1');
+  assert.equal(f.status().state, 'failed', JSON.stringify(f.status()));
+});
