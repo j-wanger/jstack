@@ -3,10 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+import { runHarms, harmProblems } from '../lib/harm.mjs';
+import { validateHarmInputs } from '../lib/task-checks.mjs';
+import { rowOutcomes } from '../lib/plan.mjs';
 
 const P = path.join(process.cwd(), 'tests', 'fixtures', 'outcomes');
 const H = path.join(process.cwd(), 'tests', 'a3-fixture');
@@ -89,4 +93,57 @@ test('start refuses a harm case whose known-bad input file does not exist', T, (
   const dir = mkdtempSync(path.join(tmpdir(), 'a5-h-'));
   const j = judge(dir, 'both-sides');
   assert.throws(() => fixture(['build-ok'], { extra: ['--done', `node ${j}`, '--harm', `node ${j} ${dir}/missing-bad.json`] }), /missing-bad\.json/);
+});
+
+// Origin: A-5, review 002. The review probe's five MUSTs and their negative cases.
+test('review 002: missing bare input is refused at start and is not a runtime rejection', T, async () => {
+  const j = tmp('judge.mjs', `import { readFileSync } from 'node:fs'; readFileSync(process.argv[2]); process.exit(1);`);
+  assert.throws(() => fixture(['build-ok'], { extra: ['--done', `node ${j}`, '--harm', `node ${j} BAD_INPUT`] }), /BAD_INPUT/);
+  const f = fixture(['build-ok']);
+  const record = JSON.parse(readFileSync(path.join(f.taskDir, 'task.json'), 'utf8'));
+  record.checks = [`node ${j}`]; record.doneChecks = record.checks; record.harmCases = [`node ${j} BAD_INPUT`];
+  const paths = { dir: f.taskDir, lock: path.join(f.taskDir, 'lock') };
+  await runHarms({ record, paths });
+  assert.ok(harmProblems({ record, paths }).length, 'ENOENT must not count as rejection');
+});
+
+test('review 002: literal arguments are not file declarations', () => {
+  for (const arg of ['https://example.invalid/bad', '--out=result.json', 'v1.2']) {
+    assert.doesNotThrow(() => validateHarmInputs(['node judge.mjs'], [`node judge.mjs ${arg}`], tmpdir()), arg);
+  }
+});
+
+test('review 002: ignored input present at start survives later detached base trials', T, () => {
+  const f = fixture(['build-ok', 'review-land']);
+  writeFileSync(path.join(f.repo, '.gitignore'), 'BAD_INPUT\n');
+  writeFileSync(path.join(f.repo, 'BAD_INPUT'), 'known bad');
+  f.g('add', '.gitignore'); f.g('commit', '-qm', 'ignore fixture input');
+  const j = tmp('judge.mjs', `import { readFileSync } from 'node:fs'; if (!process.argv[2]) process.exit(0); console.log(readFileSync(process.argv[2], 'utf8')); process.exit(1);`);
+  const started = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--done', `node ${j}`, '--check', 'test -f feature.txt', '--harm', `node ${j} BAD_INPUT`);
+  assert.equal(started.code, 0, started.all);
+  const gate = f.nana('gate', 't2');
+  assert.match(gate.all, /known bad/, gate.all);
+  assert.doesNotMatch(gate.all, /ENOENT/);
+  assert.equal(f.nana('build', 't2', '--wait').code, 0);
+  assert.equal(f.nana('check-change', 't2', '--reason', 'review 002 rerun').code, 0);
+  f.nana('drive', 't2');
+  assert.equal(existsSync(path.join(f.root, 'records', 'proj', 't2', 'integrated.json')), true);
+});
+
+test('review 002: binding future constraints and outermost exclusion boundaries', () => {
+  const p = tmp('plan.md', COMPLETE);
+  const checkBrief = (heading) => rowOutcomes(p, 'P1', BRIEF(O1 + heading + `- O4: ${O4W}\n`));
+  assert.doesNotThrow(() => checkBrief('### Out of scope for v1 but must not block\n'));
+  assert.throws(() => checkBrief('### Not in scope\n#### Not in scope for this release\nexcluded\n#### Future ideas\n'), /O4/);
+  assert.throws(() => checkBrief('### Not in scope\n'), /O4/);
+  for (const heading of ['', '### O4 Future imports\n', '### Scope\n#### Not in scope\nexcluded\n#### Constraint\n']) assert.doesNotThrow(() => checkBrief(heading));
+});
+
+test('review 002: compound producer names are not the task builder', () => {
+  for (const by of ['front', 'reviewer', "CI (runs builder's suite)", 'build service', 'rebuild script', 'image-builder CI job']) {
+    assert.deepEqual(check(COMPLETE.replace('| `sh /checks/seam.sh` | front | P1 |', `| \`sh /checks/seam.sh\` | ${by} | P1 |`)), [], by);
+  }
+  for (const by of ['builder', 'the builder', "builder's test", 'builder-run']) {
+    assert.ok(check(COMPLETE.replace('| `sh /checks/seam.sh` | front | P1 |', `| \`sh /checks/seam.sh\` | ${by} | P1 |`)).some(p => p.kind === 'no-independent-evidence' && p.id === 'O4'), by);
+  }
 });
