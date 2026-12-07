@@ -41,10 +41,4 @@ test('a successful probe logged after the last reader fails the gate until a rea
   assert.deepEqual(ordering(problems(t)), [], problems(t).join('\n'));
 });
 
-test('must preserve: a failed probe after the last reader measures nothing and needs no new reader', () => {
-  const t = copy();
-  writeFileSync(path.join(t.dir, 'probes.sh'), '#!/bin/sh\necho "q99: broke"\nexit 3\n');
-  const p = lib.probeTrace(t.trace, 'sh probes.sh data');
-  assert.equal(p.ok, false);
-  assert.deepEqual(ordering(problems(t)), [], problems(t).join('\n'));
-});
+// Failed-probe preservation is covered by B3-4's unchanged-probes.sh done check.
