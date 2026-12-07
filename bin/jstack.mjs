@@ -400,8 +400,8 @@ async function cmdDrive(ctx, o) {
             stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
             return out(standing.body);
           }
-          const asked = readDecisions(fresh.paths).some((d) => d.by === 'lead' && d.stop === 'pre-review' && d.tip === s.tip && d.decision === 'REVIEW');
-          // Old skip events are not a usable Lead call; failures must be called afresh.
+          const asked = readDecisions(fresh.paths).some((d) => d.by === 'lead' && d.stop === 'pre-review' && d.tip === s.tip && (d.decision === 'REVIEW' || d.decision === 'BUILD'));
+          // Reuse completed calls, not PARK/STOP or old skip events; failures must be called afresh.
           if (!asked) {
             out(`drive: pre-review at ${s.tip.slice(0, 12)} — running a fresh Lead for reviewer questions`);
             const diff = git(fresh.record.worktree, ['diff', `${fresh.record.baseRev}..${s.tip}`]).slice(0, 40000);
