@@ -1,0 +1,78 @@
+// Done check for jstack B3-4: follow-ups from the independent review of batch 3.
+// Run from a jstack checkout: node --test <this file>.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const { fixture } = await import(pathToFileURL(path.join(process.cwd(), 'tests', 'helpers.mjs')).href);
+const lib = await import(pathToFileURL(path.join(process.cwd(), 'lib', 'trace.mjs')).href);
+const T = { timeout: 180000 };
+const N = Number(process.env.B34_N || 308); // at base 5e034e3, 308 calls fit only by shortening identity fields to empty previews
+const runJson = (f, name) => JSON.parse(readFileSync(path.join(f.taskDir, 'runs', name, 'run.json'), 'utf8'));
+const setBudget = (f, b) => {
+  const file = path.join(f.taskDir, 'task.json');
+  const rec = JSON.parse(readFileSync(file, 'utf8'));
+  Object.assign(rec.budget, b);
+  writeFileSync(file, JSON.stringify(rec, null, 2));
+};
+
+test('must preserve: a failed probe of the unchanged probes.sh after the last reader leaves a passing trace passing', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'b34-'));
+  process.env.JSTACK_RECORDS = mkdtempSync(path.join(tmpdir(), 'b34-rec-'));
+  cpSync(path.join(process.cwd(), 'tests', 'fixture'), dir, { recursive: true });
+  const trace = path.join(dir, 'trace.md');
+  lib.seedAnchor(trace);
+  const p = lib.probeTrace(trace, 'sh probes.sh no-such-data-dir');
+  assert.equal(p.ok, false, 'the probe fails');
+  const r = lib.checkTrace(trace, path.join(dir, 'plan.md'));
+  assert.equal(r.ok, true, (r.problems ?? []).join('\n'));
+});
+
+test('SUMMARY.md names the Lead CLI diagnostics file when the Lead printed on stderr', T, () => {
+  const f = fixture(['build-bug', 'review-sendback', 'build-fix', 'review-land'], { lead: ['build'] });
+  Object.assign(f.env, { JSTACK_CLAUDE: path.join(process.cwd(), 'tests', 'claude-warn.mjs'), B32_FAKE: path.join(process.cwd(), 'tests', 'fake-claude.mjs') });
+  f.nana('drive', 't1');
+  const s = readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
+  assert.match(s, /lead\/[^\s]*stderr\.log/, 'SUMMARY.md names the stderr.log file');
+  assert.ok(!s.includes('B32-SIGNIN-WARNING') || /diagnostic/i.test(s.slice(Math.max(0, s.indexOf('B32-SIGNIN-WARNING') - 300), s.indexOf('B32-SIGNIN-WARNING'))), 'any quoted warning sits under a diagnostics label, not as Lead text');
+});
+
+test('with hundreds of unknown effects the handoff still names the earlier handoff and session and keeps shortened arguments', T, () => {
+  const f = fixture(['build-bug', 'review-sendback', 'build-fix', 'review-sendback', 'build-fix']);
+  setBudget(f, { sessionMaxBytes: 4000, maxBuilds: 5, maxReviews: 5 });
+  const grow = (session, n) => {
+    appendFileSync(session, `${JSON.stringify({ type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(8000) }] } })}\n`);
+    const calls = Array.from({ length: n }, (_, i) => ({ type: 'toolCall', id: `toolu_${i}`, name: 'bash', arguments: { command: `echo B34-ARG-${i}` } }));
+    appendFileSync(session, `${JSON.stringify({ type: 'message', message: { role: 'assistant', content: calls } })}\n`);
+  };
+  assert.equal(f.nana('build', 't1', '--wait').code, 0);
+  assert.equal(f.nana('review', 't1', '--wait').code, 0);
+  grow(runJson(f, '001-build').sessionFile, 1);
+  assert.equal(f.nana('build', 't1', '--wait').code, 0);
+  const first = runJson(f, '003-build');
+  assert.equal(f.nana('review', 't1', '--wait').code, 0);
+  grow(first.sessionFile, N);
+  const r = f.nana('build', 't1', '--wait');
+  assert.equal(r.code, 0, r.all);
+  const h2 = readFileSync(runJson(f, '005-build').handoff, 'utf8');
+  assert.ok(Buffer.byteLength(h2) <= 64 * 1024, `handoff is ${Buffer.byteLength(h2)} bytes`);
+  const d = JSON.parse(h2.slice(h2.indexOf('    {')));
+  assert.equal(d.previousHandoff, first.handoff, 'the handoff names the earlier handoff file at top level, unshortened');
+  assert.equal(d.previousSession, first.sessionFile, 'the handoff names the old session file at top level, unshortened');
+  for (const i of [0, Math.floor(N / 2), N - 1]) assert.ok(h2.includes(`B34-ARG-${i}`), `call ${i} keeps a shortened argument`);
+});
+
+test('an unstarted build directory (no run.json) left by a failed admission does not block later builds', T, () => {
+  const f = fixture(['build-bug', 'build-fix']);
+  assert.equal(f.nana('build', 't1', '--wait').code, 0);
+  const d = path.join(f.taskDir, 'runs', '002-build');
+  mkdirSync(d);
+  writeFileSync(path.join(d, 'session-handoff.md'), 'x');
+  f.nana('recover', 't1');
+  const b = f.nana('build', 't1', '--message', 'continue', '--wait');
+  assert.equal(b.code, 0, b.all);
+  assert.equal(f.calls().length, 2, 'the second build ran');
+});
