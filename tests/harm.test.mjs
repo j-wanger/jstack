@@ -42,6 +42,12 @@ test('a judge that measures both sides of the edge refuses the inner ring: the g
   assert.match(s.slice(s.indexOf('inner-ring.json') - 300, s.indexOf('inner-ring.json') + 300), /harm/i);
 });
 
+test('start refuses shell suffixes that fake rejection of known-bad output', T, () => {
+  for (const suffix of ['; exit 1', ' && false']) {
+    assert.throws(() => fixture(['build-ok'], { extra: ['--done', judge('always-pass'), '--harm', `${judge('always-pass')} ${BAD}${suffix}`] }), /harm case must begin with a declared done-check command|shell operator/i);
+  }
+});
+
 test('start refuses a harm case that does not begin with a declared done-check command', T, () => {
   assert.throws(() => fixture(['build-ok'], { extra: ['--done', judge('both-sides'), '--harm', `false ${BAD}`] }), /declared done-check command/i);
 });
