@@ -19,6 +19,9 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 ## Owner's words
 <verbatim>
 
+## Outcomes
+<each outcome served by this plan row: id, owner's words verbatim, journey from app launch through normal navigation, evidence for each step and its producers; copy from the plan's Outcomes table. Start with --plan <plan.md> --row <id> (plan defaults to <trace dir>/plan.md with --trace).>
+
 ## Repro (done check)
 - `<command>` fails on base <rev> with: <observed output>; passes when fixed.
 - Must preserve: <work, data or behaviour the fix must not discard>

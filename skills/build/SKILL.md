@@ -30,6 +30,29 @@ Write one line: the goal and its done check, quoting the owner's words.
 - Bug fix, refactor: echo the line and go on.
 - Plan table, any playbook: one OK on the table is the OK for every line it lists. A task not in the approved table needs a new OK, except a bug-fix task you start for a post-land finding that contradicts an approved plan line or the owner's words.
 
+### Outcomes and journeys
+
+Every outcome the owner asks for becomes a row under `## Outcomes` in `plan.md`, including a one-task plan:
+
+| id | owner's words | journey | evidence | by | plan rows |
+|---|---|---|---|---|---|
+| O1 | <verbatim outcome> | <steps from app launch through normal navigation> | <evidence proving each step> | <who produces it> | <task row ids, comma-separated> |
+
+Journey rules:
+- Start from app launch through normal navigation, not a shortcut into the changed screen.
+- Save, quit and reopen when the words imply keeping something.
+- Use another input (a second photo or target) when the words imply reuse.
+- Use full size and realistic sizes, not only thumbnails or tiny examples.
+- Show both sides of an edge for anything spatial.
+- Include an export or output step when the words imply one.
+- Name at least one evidence producer per outcome other than the builder.
+
+Add `## Not in this plan`: quote every request sentence exactly once in a bullet, `- "<sentence>" -> <ids, comma-separated>` (outcome or plan row ids), or `-> cut: <reason>`. Include constraints and later requests; do not silently lose them. A cut needs a reason. Request sentences are non-heading lines with list markers and markdown emphasis removed, split after `.`, `!` or `?` followed by a space; comparison ignores case, quotes, emphasis and whitespace differences.
+
+Run `jstack plan check plan.md --request <request.md>` before showing the plan, and show its PASS line. The check is structural: it reports uncovered sentences, absent journeys/evidence, builder-only evidence, unknown references and non-verbatim outcomes; journey quality remains the reviewer's judgment. Keep the data trace check independent and run it too when applicable.
+
+For each task, carry the row's outcomes verbatim (id and owner's words), with their journeys, into the brief's `## Outcomes`. Start it with `--plan <plan.md> --row <task row id>`; with `--trace <dir>`, the plan defaults to `<dir>/plan.md`. Row-aware start checks the plan, refuses missing outcomes in the brief, and records the row and outcomes in `task.json`. Without `--row`, existing start behaviour is unchanged.
+
 ### Data trace
 
 It traces each planned output back to the data it rests on, and measures that data before the owner sees the plan. Work in the scratchpad: `trace.md`, `probes.sh` and `plan.md` (the working table, with a one-row table for a single goal). `jstack start --trace <scratchpad>` copies them, with `trace.md.jsonl`, `trace.md.probes/`, `trace.md.readers/` and `trace.md.reader.md`, into `<records>/<project>/<task>/trace/` for every task the plan lists. Time limit: 45 minutes before the plan, unless the owner asked for a research session.

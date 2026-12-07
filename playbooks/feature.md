@@ -19,6 +19,9 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 ## Owner's words
 <verbatim>
 
+## Outcomes
+<each outcome served by this plan row: id, owner's words verbatim, journey from app launch through normal navigation, evidence for each step and its producers; copy from the plan's Outcomes table. Start with --plan <plan.md> --row <id> (plan defaults to <trace dir>/plan.md with --trace).>
+
 ## Done check
 - <command or real-surface run that proves the goal> (declared as a check; one run of its expensive producer)
 - Oracle, when the output is derived from data (else omit): count against the source of record, never through the join or mapping the change itself uses. For outputs that map source records to entities, check identity both ways: each output entity comes from exactly one source record, and each in-scope source record appears exactly once. For an aggregate (a total, a sum per group, a rollup), recount it from the source of record. Give one real case for each precedence or fallback branch.
