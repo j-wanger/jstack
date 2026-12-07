@@ -11,6 +11,8 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 3. Fill the template, `jstack start ... (--trace <dir> | --no-data "<why>") --playbook bug-fix --done "<repro>" [--done "<another repro>"] --check "<suite>"`. Each related fix gets a repro; without `--done`, the first `--check` remains the repro.
 4. Drive runs the checks at the base before the first build and stops if any repro passes there (the bug does not reproduce: report that, build nothing) or the suite is already red. Each repro must fail for its bug's reason: a missing file or command also fails, so read the base check log.
 
+5. Before any build, write each harm case from a harm the brief names. Use `--harm "<done command> <known-bad output>"` (repeatable): the same judge on an output the Front made without app code. Expected answers come from the owner, a named public source, a hand count or a tool the change does not use, never the builder, the code under test or a model the change uses. Examples: the inside of an edge, the wrong normalisation of a bracket, a sensor-clipped frame whose display copy is not clipped, a label that says measured on a heuristic. Run `jstack gate` and read each harm exit and tail: exit 0 stops the task; an unrelated failure is not proof. Pin indirect inputs with `--pin`. If no harm case applies, declare `--no-harm "<why>"` instead; SUMMARY keeps that reason under what is still risky.
+
 ## Brief template
 
 ```

@@ -40,7 +40,7 @@ const USAGE = `usage: jstack <command> [options]
   build <task> [--message "..."] [--wait]
                               launch the pi builder (first build, or a repair from review/check evidence)
   gate <task>                 run the base checks once before the first build; print each done
-                              check's exit and log tail; drive reuses the record at the same base
+                              check's and harm case's exit and log tail; drive reuses unchanged base evidence
   check <task>                run the declared project checks at the exact committed tip
   check-change <task> --reason "owner <date>: <words>"
                               re-pin check files with the owner's reason; refuses missing files or an active run
@@ -312,7 +312,7 @@ async function cmdGate(ctx) {
   if (why) { out(`gate: STOP — ${why}`); process.exitCode = 1; return; }
   out(ctx.record.playbook
     ? `gate: pass. Read each done check's tail: it must fail (a refactor pin: pass) for the reason you expect. If not, fix the check and start a new task. next: jstack drive ${s.task}`
-    : 'gate: no playbook, so drive does not gate; the record is for reading only');
+    : harmCommands(ctx.record).length ? 'gate: harm cases rejected; read each tail to verify the reason. Drive reuses this base evidence.' : 'gate: no playbook or harm cases; the record is for reading only');
 }
 
 async function cmdDrive(ctx, o) {

@@ -95,6 +95,10 @@ Write the brief outside the repository, in this session's scratchpad.
 
 ## 3. Start and drive
 
+Before any build, the Front writes each harm case from a harm the brief names: run the same declared done-check judge on a known-bad output the Front made without app code. Declare repeatable `--harm "<done command> <bad output>"`; the literal done command must be followed by a space and an argument. Expected answers come from the owner, a named public source, a hand count, or a tool the change does not use—never the builder, the code under test, or a model the change uses. Examples: the inside of an edge; the wrong normalisation of a bracket; a sensor-clipped frame whose display copy is not clipped; a label that says measured on a heuristic.
+
+Feature and bug-fix tasks require harm cases or `--no-harm "<why>"` (not both); refactors are exempt. Gate and drive run the harm cases at base before building: exit 0 stops the task because the judge cannot fail on that harm. Read every exit and log tail: a missing file or bad argument is not proof of sensitivity. SUMMARY and status show the evidence; a no-harm reason remains under what is still risky. Harm files outside the worktree are pinned like check files; declare indirect inputs with `--pin`.
+
 ```
 jstack start --repo <repo> --brief <brief.md> (--trace <scratchpad> | --no-data "<why>") --id <short-id> --playbook <playbook> --done "<done check>" [--done "<another done check>"] --check "<project suite>" [--max-builds N] [--max-reviews N]
 ```

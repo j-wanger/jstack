@@ -11,6 +11,8 @@ Adapted from pstack `poteto-mode/playbooks/feature.md` (v0.15.50, MIT, Lauren Ta
 3. Name the data shape before any code: the types or records, and one owner for each piece of state. Prefer a state machine to scattered booleans, a table to branching, a typed model to repeated shape assumptions.
 4. Fill the template below. Declare each done check with `--done "<cmd>"` (repeatable), then the project's suite with `--check`. Every done check must fail at the base, or it proves nothing; drive checks this before the first build. Without `--done`, the first `--check` remains the done check. A done check runs its expensive producer (a replay, a build, a pipeline run) once and asserts everything on that one output. A repeat-run assertion, such as determinism, is a separate check or belongs in the suite. Done checks carried forward from earlier tasks share the same run.
 
+5. Before any build, write each harm case from a harm the brief names. Use `--harm "<done command> <known-bad output>"` (repeatable): the same judge on an output the Front made without app code. Expected answers come from the owner, a named public source, a hand count or a tool the change does not use, never the builder, the code under test or a model the change uses. Examples: the inside of an edge, the wrong normalisation of a bracket, a sensor-clipped frame whose display copy is not clipped, a label that says measured on a heuristic. Run `jstack gate` and read each harm exit and tail: exit 0 stops the task; an unrelated failure is not proof. Pin indirect inputs with `--pin`. If no harm case applies, declare `--no-harm "<why>"` instead; SUMMARY keeps that reason under what is still risky.
+
 ## Brief template
 
 ```
