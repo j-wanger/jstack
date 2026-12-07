@@ -1,3 +1,4 @@
+// Origin: E-1
 // E-1 done check: clearer crashes. (a) a torn check/gate record still crashes, and the crash names the
 // offending file; (b) the interrupted check-change error names the action that recovers it (repeat
 // `jstack check-change <task> --reason ...`), not "reload the task"; (c) an unusable Lead's stop message
@@ -103,6 +104,17 @@ recordCheckChange({ paths, record: readJson(paths.task) }, 'interruption probe')
   const k = spawnSync(process.execPath, [file], { env: f.env, encoding: 'utf8' });
   assert.equal(k.signal, 'SIGKILL', `the probe was killed mid check-change: ${k.stdout}${k.stderr}`);
 }
+
+// Origin: E-1 review run 002, MUST 1: live still-locked check-change probe.
+test('b0. interrupted check-change with its lock held names recover and the follow-up check-change', T, () => {
+  const f = fixture([], { checks: ['true'] });
+  assert.equal(f.nana('check', 't1').code, 0);
+  interruptCheckChange(f);
+  const r = f.nana('check', 't1');
+  assert.notEqual(r.code, 0, `check still refuses:\n${r.all}`);
+  assert.match(r.all, /jstack recover proj\/t1\b/, r.all);
+  assert.match(r.all, /jstack check-change proj\/t1\b[^\n]*--reason/, r.all);
+});
 
 test('b1. interrupted check-change: the check error names repeating check-change, not "reload the task"', T, () => {
   const f = fixture([], { checks: ['true'] });
