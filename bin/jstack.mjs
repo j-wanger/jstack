@@ -50,6 +50,8 @@ const USAGE = `usage: jstack <command> [options]
   drive <task> [--no-land] [--timeout-secs N]
                               build -> checks -> review; at each judgment stop a fresh read-only Lead
                               decides; lands the accepted tip locally unless --no-land
+                              exit 0: integrated, or accepted with --no-land; exit 1: any other end
+                              (including timeout); read the stdout stop line for what to do
   answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
   claim <task> --outcome O<n> --cite <path> "<claim>"
                               record an outcome claim citing a file inside this task's records
@@ -349,13 +351,14 @@ async function cmdDrive(ctx, o) {
   };
   const NO_PROGRESS = 'the last repair made no new commit, review, check result or owner decision, and did not report DONE; diagnose or replan';
   let commitNudged = false;
-  const stopped = (why) => out(`drive: stopped — ${why}`);
+  const failed = (message) => { process.exitCode = 1; return out(message); };
+  const stopped = (why) => failed(`drive: stopped — ${why}`);
   // Reviews this drive launched. One that never started (its checkout or launch failed) is not
   // retried here: the same fault usually persists for seconds to minutes, so drive returns control.
   const launched = new Set();
   const review = (c, opts) => { launched.add(startReview(c, opts).runName); };
   for (let step = 0; step < 50; step++) {
-    if (deadline && Date.now() > deadline) return out('drive: timeout; work continues in its run if one is active');
+    if (deadline && Date.now() > deadline) return failed('drive: timeout; work continues in its run if one is active');
     const fresh = findTask(`${ctx.project}/${ctx.task}`);
     const s = deriveStatus(fresh);
     const lastRun = listRuns(fresh.paths).at(-1);
@@ -480,10 +483,11 @@ async function cmdDrive(ctx, o) {
     } finally {
       if (mergeLocked) releaseLock(fresh.paths, 'base-merge');
     }
+    if (s.state !== 'integrated' && !(s.state === 'accepted' && !land)) process.exitCode = 1;
     out(formatStatus(s));
     return;
   }
-  out('drive: step limit reached');
+  failed('drive: step limit reached');
 }
 
 function publishSummary(ctx, print = true) {
