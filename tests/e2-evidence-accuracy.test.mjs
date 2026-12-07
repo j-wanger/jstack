@@ -1,4 +1,5 @@
 // E-2 done check: evidence accuracy (open SHOULDs from the A-4 and A-1 reviews).
+// Origin: E-2
 // (a) SUMMARY "What was looked at": any 7-40 hex hash in a screenshot's file name is compared by prefix
 //     against the reviewed revision's full hash; fresh if the revision starts with it, stale otherwise,
 //     unknown only when no hash is present.
@@ -10,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -146,6 +147,40 @@ test('b-control. a claim recorded at the landed tip is not marked stale (passes 
   assert.doesNotMatch(s, /\bstale\b/i, s);
   assert.ok(s.includes(c.landed.slice(0, 7)), s);
   assert.doesNotMatch(c.find(c.rep.out, 'E2-NEW-CLAIM'), /\bstale\b/i);
+});
+
+test('b2. a missing worktree does not make a branch-tip claim stale in either view', T, () => {
+  const f = fixture(['build-ok'], { extra: ['--plan', path.join(A4, 'plan.md'), '--row', 'P1', '--no-harm', 'fixture'], brief: BRIEF });
+  const build = f.nana('build', 't1', '--wait');
+  assert.equal(build.code, 0, build.all);
+  const record = JSON.parse(readFileSync(path.join(f.taskDir, 'task.json'), 'utf8'));
+  const tip = f.g('rev-parse', `refs/heads/${record.branch}`);
+  const cite = path.join(f.taskDir, 'missing-worktree-evidence.txt');
+  writeFileSync(cite, 'evidence\n');
+  const claim = f.nana('claim', 't1', '--outcome', 'O1', '--cite', cite, 'E2-BRANCH-TIP-CLAIM');
+  assert.equal(claim.code, 0, claim.all);
+  renameSync(f.worktree, `${f.worktree}-missing`);
+  try {
+    const result = f.nana('report', 't1', '--json');
+    assert.equal(result.code, 0, result.all);
+    const report = JSON.parse(result.out);
+    assert.equal(report.claims[0].stale, false, `report tip ${report.tip}; branch tip ${tip}`);
+    assert.equal(report.tip, tip);
+    assert.equal(report.state, 'broken');
+    assert.match(report.next, /worktree problem/);
+    const text = f.nana('report', 't1');
+    const line = text.out.split('\n').find((l) => l.includes('E2-BRANCH-TIP-CLAIM'));
+    assert.ok(line, text.all);
+    assert.doesNotMatch(line, /\bstale\b/);
+    const summary = readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
+    const summaryLine = summary.split('\n').find((l) => l.includes('E2-BRANCH-TIP-CLAIM'));
+    assert.ok(summaryLine, summary);
+    assert.doesNotMatch(summaryLine, /\bstale\b/);
+    assert.ok(summaryLine.includes(tip));
+    assert.match(summary, /worktree problem/);
+  } finally {
+    renameSync(`${f.worktree}-missing`, f.worktree);
+  }
 });
 
 // ---------- (c) plan check sentence splitting ----------
