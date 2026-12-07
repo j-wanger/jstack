@@ -7,7 +7,8 @@ import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listR
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
-import { taskChecks } from '../lib/task-checks.mjs';
+import { harmCommands, harmFiles, harmKey, runHarms } from '../lib/harm.mjs';
+import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
@@ -26,7 +27,7 @@ const USAGE = `usage: jstack <command> [options]
                               check outcome journeys, evidence and request sentence coverage
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
         [--plan <plan.md> --row <id>] (plan defaults to <trace dir>/plan.md)
-        [--done "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
+        [--done "<cmd>"]... (--harm "<cmd>"... | --no-harm "<why>") [--pin <file>]... --check "<suite>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
@@ -118,7 +119,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 function cmdStart(argv) {
-  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
     process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');
@@ -133,6 +134,8 @@ function cmdStart(argv) {
   }
   const suite = o.check ?? [];
   const declaredDone = o.done ?? suite.slice(0, 1);
+  const harmCases = o.harm ?? [];
+  validateHarms(declaredDone, harmCases, o['no-harm'], o.playbook);
   // One execution satisfies both declarations when a command is repeated; its done role wins.
   const checks = o.done ? [...new Set([...declaredDone, ...suite])] : suite;
   if (!suite.length) throw new Error('declare the project checks with --check "<cmd>" (repeatable); acceptance needs passing project checks at the reviewed revision');
@@ -163,6 +166,7 @@ function cmdStart(argv) {
   // Discover command-named files exactly as the Lead does; indirect inputs are explicit.
   // Hash before creating records/worktrees, so an invalid --pin leaves no partial task.
   const pinSources = new Map(outsideCheckFiles({ worktree, checks, doneChecks: declaredDone }).map((p) => [p, 'command']));
+  for (const p of harmFiles({ worktree, harmCases })) pinSources.set(p, 'harm');
   for (const p of o.pin ?? []) {
     const absolute = path.resolve(p);
     pinSources.set(absolute, pinSources.has(absolute) ? 'command,--pin' : '--pin');
@@ -197,7 +201,7 @@ function cmdStart(argv) {
   const record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
-    checks, pins, ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
+    checks, pins, harmCases, ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
@@ -234,6 +238,7 @@ function gateRecord({ record, paths }) {
   const g = readJsonOrNull(gateFile(paths));
   if (!g || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
   if (!g.envHash || g.envHash !== checksEnvHash(record)) return null;
+  if (harmCommands(record).length && (!g.harms || g.harms.problems.length || JSON.stringify(g.harms.key) !== JSON.stringify(harmKey(record)))) return null;
   if (!g.files || JSON.stringify(g.files) !== JSON.stringify(checkFileHashes(record))) return null;
   if (g.results?.length !== record.checks.length || g.results.some((x, i) => x.command !== record.checks[i])) return null;
   const wt = worktreeState(record);
@@ -256,13 +261,18 @@ function gateRecord({ record, paths }) {
  */
 async function baseGate(ctx, { gate = false } = {}) {
   const { record, paths } = ctx;
-  if (!record.playbook && !gate) return null;
+  if (!record.playbook && !gate && !harmCommands(record).length) return null;
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
   const r = reused ?? await runChecks(ctx);
   const entries = taskChecks(record);
+  const harms = reused?.harms ?? await runHarms(ctx);
+  for (const x of harms.results) {
+    out(`  harm (exit ${x.exit}${x.timedOut ? ', timed out' : ''}) ${x.command} — ${x.log}`);
+    out(x.tail.trimEnd().split('\n').slice(-15).map((l) => `      | ${l}`).join('\n'));
+  }
   if (gate) {
-    writeJsonAtomic(gateFile(paths), { revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, problems: r.problems, results: r.results, ranAt: r.ranAt });
+    writeJsonAtomic(gateFile(paths), { revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, harms, problems: r.problems, results: r.results, ranAt: r.ranAt });
     out(`gate: base checks at ${r.revision.slice(0, 12)}`);
     for (const [i, x] of r.results.entries()) {
       out(`  ${entries[i].role} ${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
@@ -273,6 +283,12 @@ async function baseGate(ctx, { gate = false } = {}) {
     out(`drive: base checks at ${record.baseRev.slice(0, 12)}${reused ? ` reused from \`jstack gate\` (ran ${reused.ranAt})` : ''}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
   }
   if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; ${gate ? 'gate' : 'drive'} again to re-run them`;
+  const acceptedHarm = harms.results.find((x) => x.exit === 0);
+  const harmStop = acceptedHarm ? `the done check cannot fail on harm ${acceptedHarm.command}` : harms.problems.length ? `harm cases could not run cleanly: ${harms.problems.join('; ')}` : null;
+  if (harmStop) {
+    event(paths, 'base-gate', { revision: record.baseRev, reason: harmStop });
+    return harmStop;
+  }
   if (!record.playbook) return null;
   const ok = (x) => x.exit === 0 && !x.timedOut;
   const suite = r.results.filter((x, i) => entries[i].role === 'suite');
