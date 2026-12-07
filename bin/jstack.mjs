@@ -18,9 +18,14 @@ import { writeSummary } from '../lib/summary.mjs';
 import { runAgent } from '../lib/agent.mjs';
 import { DEFAULT_READER, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
 
+import { checkPlan, rowOutcomes } from '../lib/plan.mjs';
+
 const USAGE = `usage: jstack <command> [options]
 
+  plan check <plan.md> [--request <file>] [--json]
+                              check outcome journeys, evidence and request sentence coverage
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
+        [--plan <plan.md> --row <id>] (plan defaults to <trace dir>/plan.md)
         [--done "<cmd>"]... --check "<suite>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
@@ -111,7 +116,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 function cmdStart(argv) {
-  const o = parse(argv, { trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
     process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');
@@ -137,6 +142,13 @@ function cmdStart(argv) {
   if (!base) throw new Error('repository is on a detached HEAD; pass --base <branch>');
   const baseRev = git(top, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`]);
   const briefText = readFileSync(path.resolve(o.brief), 'utf8');
+  let servedOutcomes;
+  let outcomePlan;
+  if (o.row !== undefined) {
+    outcomePlan = o.plan ? path.resolve(o.plan) : o.trace ? path.resolve(o.trace, 'plan.md') : null;
+    if (!outcomePlan) throw new Error('--row needs --plan <plan.md> or --trace <dir>');
+    servedOutcomes = rowOutcomes(outcomePlan, o.row, briefText);
+  }
   const title = briefText.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '') ?? 'task';
   const id = o.id ?? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task'}-${now().slice(0, 10)}`;
   if (!NAME.test(id) || !NAME.test(project)) throw new Error(`invalid task or project name: ${project}/${id}`);
@@ -176,6 +188,7 @@ function cmdStart(argv) {
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
+    ...(servedOutcomes ? { plan: outcomePlan, row: o.row, outcomes: servedOutcomes } : {}),
     budget: {
       maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
       sessionMaxBytes: int(o['session-max-bytes'], 'session-max-bytes', 10485760),
@@ -448,6 +461,17 @@ async function main() {
     case undefined: case 'help': case '--help': case '-h': return out(USAGE);
     case '_supervise': return supervise(argv[0], argv[1], argv[2]);
     case 'start': return cmdStart(argv);
+    case 'plan': {
+      const [sub, ...rest] = argv;
+      const o = parse(rest, { request: 'str', json: 'bool' });
+      if (sub !== 'check' || o._.length !== 1) throw new Error('usage: jstack plan check <plan.md> [--request <file>] [--json]');
+      const r = checkPlan(o._[0], o.request);
+      if (o.json) out(JSON.stringify(r));
+      else if (r.ok) out('plan check: PASS');
+      else for (const p of r.problems) out(`${p.kind}${p.id ? ` ${p.id}` : ''}${p.text ? `: ${p.text}` : ''}`);
+      process.exitCode = r.ok ? 0 : 1;
+      return;
+    }
     case 'brief-template': return out(promptText('brief-template.md'));
     case 'build': {
       const o = parse(argv, { message: 'str', wait: 'bool', 'max-secs': 'str' });
