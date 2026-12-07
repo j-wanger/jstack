@@ -9,7 +9,7 @@ import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, star
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
 import { captureHarmInputs, harmCommands, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
-import { deriveStatus, formatStatus } from '../lib/status.mjs';
+import { deriveStatus, formatStatus, reviewEvidenceProblems } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
@@ -370,6 +370,10 @@ async function cmdDrive(ctx, o) {
         mergeLocked = true;
       }
       if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
+      if (s.tip && !s.activeRun) {
+        const problems = reviewEvidenceProblems(fresh, s.tip);
+        if (problems.length) return stopped(problems.join('; '));
+      }
       if (!['ready-to-build', 'integrated', 'interrupted', 'uncommitted', 'broken'].includes(s.state) && harmProblems(fresh).length) {
         await runHarms(fresh);
         const problems = harmProblems(fresh);
