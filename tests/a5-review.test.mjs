@@ -107,10 +107,12 @@ test('review 002: missing bare input is refused at start and is not a runtime re
   assert.ok(harmProblems({ record, paths }).length, 'ENOENT must not count as rejection');
 });
 
-test('review 002: literal arguments are not file declarations', () => {
+test('review 004: only the first non-option operand declares the input', () => {
+  const bad = tmp('bad-input', '{}');
   for (const arg of ['https://example.invalid/bad', '--out=result.json', 'v1.2']) {
-    assert.doesNotThrow(() => validateHarmInputs(['node judge.mjs'], [`node judge.mjs ${arg}`], tmpdir()), arg);
+    assert.doesNotThrow(() => validateHarmInputs(['node judge.mjs'], [`node judge.mjs ${bad} ${arg}`], tmpdir()), arg);
   }
+  assert.doesNotThrow(() => validateHarmInputs(['node judge.mjs'], ['node judge.mjs https://example.invalid/bad'], tmpdir()));
 });
 
 test('review 002: ignored input present at start survives later detached base trials', T, () => {
@@ -137,6 +139,46 @@ test('review 002: binding future constraints and outermost exclusion boundaries'
   assert.throws(() => checkBrief('### Not in scope\n#### Not in scope for this release\nexcluded\n#### Future ideas\n'), /O4/);
   assert.throws(() => checkBrief('### Not in scope\n'), /O4/);
   for (const heading of ['', '### O4 Future imports\n', '### Scope\n#### Not in scope\nexcluded\n#### Constraint\n']) assert.doesNotThrow(() => checkBrief(heading));
+});
+
+// Origin: A-5, review 004. Missing-input diagnostics are not evidence of rejection.
+test('review 004: missing named inputs cannot pass via a custom ENOENT message', T, async () => {
+  const j = tmp('judge.mjs', `import { readFileSync } from 'node:fs'; try { readFileSync(process.argv[2]); } catch { console.error('Cannot load test input ENOENT'); process.exit(2); } process.exit(1);`);
+  const f = fixture(['build-ok']);
+  const paths = { dir: f.taskDir, lock: path.join(f.taskDir, 'run.lock') };
+  for (const arg of ['missing-export.json', 'MISSING_EXPORT']) {
+    assert.throws(() => fixture(['build-ok'], { extra: ['--done', `node ${j}`, '--harm', `node ${j} ${arg}`] }), new RegExp(arg));
+    const record = { ...JSON.parse(readFileSync(path.join(f.taskDir, 'task.json'), 'utf8')), checks: [`node ${j}`], doneChecks: [`node ${j}`], harmCases: [`node ${j} ${arg}`] };
+    const h = await runHarms({ record, paths });
+    assert.equal(h.results[0].exit, null);
+    assert.ok(harmProblems({ record, paths }).length);
+  }
+});
+
+// Origin: A-5, review 004. A manifest must retain its sibling-path meaning.
+test('review 004: manifest operands stay in place through detached trials and input changes change the key', T, async () => {
+  const f = fixture(['build-ok']);
+  const j = tmp('judge.mjs', `import { readFileSync } from 'node:fs'; import path from 'node:path'; const arg=process.argv[2]; const data=JSON.parse(readFileSync(arg)); console.log(readFileSync(path.resolve(path.dirname(arg),data.companion),'utf8')); process.exit(1);`);
+  writeFileSync(path.join(f.repo, 'manifest.json'), '{"companion":"payload.txt"}');
+  writeFileSync(path.join(f.repo, 'payload.txt'), 'bad payload');
+  f.g('add', 'manifest.json', 'payload.txt'); f.g('commit', '-qm', 'manifest and companion');
+  const started = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--done', `node ${j}`, '--check', 'test -f feature.txt', '--harm', `node ${j} manifest.json`);
+  assert.equal(started.code, 0, started.all);
+  const dir = path.join(f.root, 'records', 'proj', 't2');
+  const record = JSON.parse(readFileSync(path.join(dir, 'task.json'), 'utf8'));
+  const paths = { dir, lock: path.join(dir, 'run.lock') };
+  const base = await runHarms({ record, paths });
+  assert.equal(base.results[0].command, `node ${j} manifest.json`);
+  assert.match(base.results[0].tail, /bad payload/);
+  assert.deepEqual(harmProblems({ record, paths }), []);
+  const detached = await runHarms({ record, paths, isolated: true });
+  assert.match(detached.results[0].tail, /bad payload/);
+  assert.deepEqual(harmProblems({ record, paths }), []);
+  writeFileSync(path.join(f.repo, 'manifest.json'), '{}');
+  const changed = await runHarms({ record, paths, isolated: true });
+  assert.notDeepEqual(changed.key, base.key);
+  assert.equal(changed.results[0].exit, null);
+  assert.ok(harmProblems({ record, paths }).length);
 });
 
 test('review 002: compound producer names are not the task builder', () => {
