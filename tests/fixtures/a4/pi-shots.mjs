@@ -3,7 +3,7 @@
 // the reviewed revision's short hash (fresh), one with another hash (stale), one with no hash (unknown).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-if (process.env.JSTACK_ROLE === 'review') {
+if (process.env.JSTACK_ROLE === 'reviewer') {
   const head = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim();
   mkdirSync('jstack-repro', { recursive: true });
   writeFileSync(`jstack-repro/edit-${head}.png`, 'png');
