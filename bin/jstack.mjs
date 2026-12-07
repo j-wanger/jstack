@@ -3,7 +3,7 @@
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, recordBudgetChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
@@ -26,7 +26,7 @@ const USAGE = `usage: jstack <command> [options]
                               check outcome journeys, evidence and request sentence coverage
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
         [--plan <plan.md> --row <id>] (plan defaults to <trace dir>/plan.md)
-        [--done "<cmd>"]... --check "<suite>" [--check "<suite>"]...
+        [--done "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
@@ -41,6 +41,8 @@ const USAGE = `usage: jstack <command> [options]
   gate <task>                 run the base checks once before the first build; print each done
                               check's exit and log tail; drive reuses the record at the same base
   check <task>                run the declared project checks at the exact committed tip
+  check-change <task> --reason "owner <date>: <words>"
+                              re-pin check files with the owner's reason; refuses missing files or an active run
   review <task> [--again] [--wait]
                               independent pi review of the exact tip in a disposable detached checkout
   drive <task> [--no-land] [--timeout-secs N]
@@ -116,7 +118,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 function cmdStart(argv) {
-  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
     process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');
@@ -158,6 +160,17 @@ function cmdStart(argv) {
   if (git(top, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).status === 0) throw new Error(`branch ${branch} already exists`);
   const worktree = path.join(worktreesRoot(), project, id);
   if (existsSync(worktree)) throw new Error(`worktree path ${worktree} already exists`);
+  // Discover command-named files exactly as the Lead does; indirect inputs are explicit.
+  // Hash before creating records/worktrees, so an invalid --pin leaves no partial task.
+  const pinSources = new Map(outsideCheckFiles({ worktree, checks, doneChecks: declaredDone }).map((p) => [p, 'command']));
+  for (const p of o.pin ?? []) {
+    const absolute = path.resolve(p);
+    pinSources.set(absolute, pinSources.has(absolute) ? 'command,--pin' : '--pin');
+  }
+  const pins = [...pinSources].map(([p, source]) => {
+    try { return { path: p, sha256: sha256(readFileSync(p)), source }; }
+    catch { throw new Error(`cannot pin missing or unreadable check file: ${p}`); }
+  });
   const warnings = briefWarnings(briefText);
   const playbook = o.playbook ? playbookRecord(o.playbook) : null;
   const playbookDefaults = playbook ? playbookLimits(playbook) : {};
@@ -184,7 +197,7 @@ function cmdStart(argv) {
   const record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
-    checks, ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
+    checks, pins, ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
@@ -580,6 +593,12 @@ async function main() {
       if (!r.ok) process.stderr.write(`jstack agent: ${r.problem} (record ${r.dir})\n`);
       process.exitCode = r.ok ? 0 : 1;
       return;
+    }
+    case 'check-change': {
+      const o = parse(argv, { reason: 'str' });
+      if (o._.length !== 1) throw new Error('check-change needs exactly one task');
+      const files = recordCheckChange(ctxOf(o._[0]), o.reason);
+      return out(`check-change: re-pinned ${files.length} file(s) (${o.reason})`);
     }
     case 'status': {
       const o = parse(argv, { json: 'bool' });

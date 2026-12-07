@@ -65,6 +65,7 @@ Once the first build has started, when a repro fails for the wrong reason, or st
 
 > Count against the source of record, never through the join or mapping the change itself uses.
 
+- After the owner's approval, the Front runs `jstack check-change <task> --reason "owner <date>: <verbatim words>"` to re-pin check files and record each file's before/after digest with the reason. Changed pins block acceptance and integration until then; missing files must be restored, not re-pinned. Declare indirect check inputs with repeatable `--pin` at start.
 - Changing a repro is level A. The Lead PARKs it with this section's facts; the Front takes it to the owner. Neither approves it.
 - The proposal lists what the changed repro would share with the fix: imports, helpers, intermediate files, joins. The Front diffs the repro's imports against the files the fix touches; where no import diff is possible, list them by hand, and the reviewer checks the list.
 - Keep the repro independent by default: a corrected input, or the repro unchanged with the gap explained. Loosening is one option, not the default.
