@@ -1,3 +1,4 @@
+// Origin: C-1
 // C-1 done check: the three defects an outside audit (Codex) reproduced at run6b 60a23f3.
 // Run from the checkout root: node --test <this file>
 import test from 'node:test';
@@ -118,4 +119,58 @@ test('3. a pending budget change is applied exactly once when two readers race',
     assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'task.json'), 'utf8')).budget, after);
     assert.equal(existsSync(path.join(dir, 'budget.pending.json')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// Origin: C-1, review 002 MUST 1, jstack-repro/budget-race.mjs.
+// Count against the source of record, never through the join or mapping the change itself uses.
+test('4. budget and check-change cannot overwrite a live reader recovery; retry preserves approval order', () => {
+  for (const command of ['status', 'drive']) {
+    const root = tmp('c1-budget-writer-');
+    try {
+      const t = startTask(root);
+      const record = t.ctx().record;
+      // Keep drive on a terminal fixture, never launching a model or changing the repo.
+      writeFileSync(path.join(t.paths.dir, 'integrated.json'), JSON.stringify({ tip: record.baseRev, at: '2026-12-07T12:00:00Z' }));
+      const original = readFileSync(t.paths.task, 'utf8');
+      const negative = spawnSync(process.execPath, [BIN, 'status', 'proj/c1'], { env: t.env, encoding: 'utf8' });
+      assert.equal(negative.status, 0, negative.stderr);
+      assert.equal(readFileSync(t.paths.task, 'utf8'), original, 'no-pending read leaves task bytes untouched');
+      const eventText = readFileSync(t.paths.events, 'utf8');
+      const after = { ...record.budget, noProgressSecs: 900 };
+      writeFileSync(t.paths.budgetPending, JSON.stringify({ eventOffset: eventText.length,
+        event: { at: '2026-12-07T12:00:00Z', kind: 'budget', before: record.budget, after, reason: 'owner reduces idle limit' } }));
+      const hook = path.join(root, 'pause-recovery.mjs');
+      writeFileSync(hook, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; import {spawnSync} from 'node:child_process';
+        const link=fs.linkSync; let fired=false;
+        fs.linkSync=function(...args) { const result=link(...args);
+          if (!fired && String(args[1]).endsWith('0.json')) { fired=true;
+            const files=${JSON.stringify([t.paths.task, t.paths.events, t.paths.budgetPending])};
+            const before=files.map(f=>fs.readFileSync(f,'utf8'));
+            const run=(args)=>{const r=spawnSync(process.execPath,[${JSON.stringify(BIN)},...args],{env:{...process.env,OLDPWD:'/tmp/another-session'},cwd:${JSON.stringify(root)},encoding:'utf8',timeout:10000});return {status:r.status,out:r.stdout,err:r.stderr};};
+            const budget=run(['budget','proj/c1','--no-progress-secs','600','--reason','owner reduces again']);
+            const check=run(['check-change','proj/c1','--reason','owner re-pins']);
+            console.log('RACE '+JSON.stringify({budget,check,unchanged:files.every((f,i)=>fs.readFileSync(f,'utf8')===before[i])}));
+          } return result;
+        }; syncBuiltinESMExports();`);
+      const reader = spawnSync(process.execPath, ['--import', hook, BIN, command, 'proj/c1'], { env: t.env, encoding: 'utf8', timeout: 15000 });
+      const line = reader.stdout.split('\n').find(l => l.startsWith('RACE '));
+      assert.ok(line, `recovery claim hook fired: ${reader.stdout} ${reader.stderr}`);
+      const race = JSON.parse(line.slice(5));
+      assert.notEqual(race.budget.status, 0, JSON.stringify(race));
+      assert.match(race.budget.err, /retry/i);
+      assert.notEqual(race.check.status, 0, JSON.stringify(race));
+      assert.match(race.check.err, /retry/i);
+      assert.equal(race.unchanged, true, 'refused writers change neither task, log, nor intent');
+      assert.equal(reader.status, 0, reader.stderr);
+      assert.equal(t.ctx().record.budget.noProgressSecs, 900);
+      assert.equal(existsSync(t.paths.budgetPending), false);
+      const retry = spawnSync(process.execPath, [BIN, 'budget', 'proj/c1', '--no-progress-secs', '600', '--reason', 'owner reduces again'], { env: t.env, cwd: root, encoding: 'utf8' });
+      assert.equal(retry.status, 0, retry.stderr);
+      assert.equal(t.ctx().record.budget.noProgressSecs, 600);
+      const budgets = readFileSync(t.paths.events, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.kind === 'budget');
+      assert.equal(budgets.length, 2);
+      assert.deepEqual(budgets.map(e => [e.before.noProgressSecs, e.after.noProgressSecs]), [[record.budget.noProgressSecs, 900], [900, 600]]);
+      assert.equal(existsSync(t.paths.budgetPending), false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
 });
