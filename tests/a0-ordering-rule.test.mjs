@@ -1,3 +1,4 @@
+// Origin: A-0
 // Done check for jstack A-0 (prose only, and labelled so: it reads the wording of the Front's rule,
 // not behaviour; behaviour is measured in the next comparison run). Run from a jstack checkout.
 import { test } from 'node:test';
