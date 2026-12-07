@@ -196,6 +196,42 @@ test('7. negative control (passes at base): a jstack-repro/ file the owner commi
   } finally { f.done(); }
 });
 
+for (const forkAtBase of [false, true]) {
+  test(`side-branch evidence is refused (fork at ${forkAtBase ? 'baseRev, then fast-forward main' : 'task tip'})`, T, () => {
+    const evidence = 'jstack-repro/connectivity.cjs';
+    const f = setup({ modes: ['build-ok', 'review-land'] });
+    try {
+      const b = f.jstack('build', 't1', '--wait');
+      assert.equal(b.code, 0, b.all);
+      const wt = f.status().worktree;
+      const g = (...args) => execFileSync('git', args, { cwd: wt, encoding: 'utf8' }).trim();
+      g('checkout', '-qb', 'task-subwork', forkAtBase ? f.base0 : 'HEAD');
+      mkdirSync(path.join(wt, 'jstack-repro'));
+      writeFileSync(path.join(wt, evidence), "console.log('probe')\n");
+      g('add', '--', evidence);
+      g('commit', '-qm', 'subtask evidence');
+      g('checkout', 'jstack/t1');
+      g('merge', '--no-ff', '--no-edit', 'task-subwork');
+      const tip = f.tip();
+      assert.equal(g('show', `${tip}:${evidence}`), "console.log('probe')", 'source commit carries evidence');
+      if (forkAtBase) {
+        f.g('merge', '--ff-only', 'jstack/t1');
+        assert.equal(f.baseHead(), tip);
+      }
+      f.jstack('check', 't1');
+      f.jstack('review', 't1', '--wait');
+      const acc = f.accept();
+      assert.equal(acc.accepted, false, 'side-branch evidence belongs to the task');
+      assert.ok(acc.problems.some((p) => p.includes(evidence) && /record/i.test(p)), JSON.stringify(acc));
+      const i = f.jstack('integrate', 't1');
+      assert.notEqual(i.code, 0, i.all);
+      assert.ok(i.all.includes(evidence) && /record/i.test(i.all), i.all);
+      const d = f.jstack('drive', 't1');
+      assert.ok(d.all.split('\n').some((l) => l.includes('drive: stopped') && l.includes(evidence) && /record/i.test(l)), d.all);
+    } finally { f.done(); }
+  });
+}
+
 test('8. externally fast-forwarding main to the task tip does not erase task-owned review evidence', T, () => {
   const evidence = 'jstack-repro/connectivity.cjs';
   const f = setup({ modes: ['build-ok', 'review-land'], actions: [{ write: evidence, text: "console.log('probe')\n" }] });
