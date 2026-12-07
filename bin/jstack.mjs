@@ -358,9 +358,9 @@ async function cmdDrive(ctx, o) {
   const launched = new Set();
   const review = (c, opts) => { launched.add(startReview(c, opts).runName); };
   for (let step = 0; step < 50; step++) {
-    if (deadline && Date.now() > deadline) return failed('drive: timeout; work continues in its run if one is active');
     const fresh = findTask(`${ctx.project}/${ctx.task}`);
     const s = deriveStatus(fresh);
+    if (deadline && Date.now() > deadline && s.state !== 'integrated' && !(s.state === 'accepted' && !land)) return failed('drive: timeout; work continues in its run if one is active');
     const lastRun = listRuns(fresh.paths).at(-1);
     if (lastRun && launched.has(lastRun.name) && reviewNotStarted(lastRun)) {
       return stopped(`${describeNotStarted(lastRun)}. Nothing was reviewed; it does not count toward the review budget or the two-failure stop. Fix the cause, then retry with \`jstack drive ${s.task}\``);
