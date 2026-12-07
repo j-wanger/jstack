@@ -1,3 +1,4 @@
+// Origin: A-1
 // Done check for jstack A-1: owner outcomes become journeys with evidence, every request sentence is
 // covered or cut, and a brief carries its plan row's outcomes. Run from a jstack checkout.
 // Fixture: a request and plans rewritten into run 6b's shape (not the owner's words). The expected
