@@ -28,7 +28,7 @@ test('an evidence-only repair that reports DONE with no commit goes back to the 
 test('two repairs in a row at one tip with nothing new in between stop; the second is never started', T, () => {
   const f = fixture(['build-ok', 'review-sendback', 'build-nothing', 'build-nothing'], { lead: ['build', 'build'] });
   const d = f.nana('drive', 't1');
-  assert.equal(d.code, 0, d.all);
+  assert.equal(d.code, 1, d.all);
   assert.match(d.out, /drive: stopped — two repairs in a row at \w+ with nothing new in between/, d.all);
   assert.deepEqual(f.calls().map((c) => c.mode), ['build-ok', 'review-sendback', 'build-nothing']);
   assert.deepEqual(decisions(f).map((x) => x.decision), ['BUILD', 'BUILD']);

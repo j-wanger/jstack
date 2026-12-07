@@ -103,7 +103,7 @@ test('a review whose checkout fails is an infrastructure failure: not counted, n
   const ended = (name) => JSON.parse(readFileSync(path.join(f.taskDir, 'runs', name, 'end.json'), 'utf8'));
   for (let attempt = 1; attempt <= 2; attempt++) {
     const d = f.nana('drive', 't1');
-    assert.equal(d.code, 0, d.all);
+    assert.equal(d.code, 1, d.all);
     assert.match(d.out, /drive: stopped — review \d+-review did not start: the review checkout failed \(.*Permission denied.*\)\. Nothing was reviewed; it does not count toward the review budget or the two-failure stop\. Fix the cause, then retry with `jstack drive proj\/t1`/, d.all);
     assert.equal(reviews().length, attempt, `drive retried the failed checkout in the same run: ${d.all}`);
     const e = ended(reviews().at(-1));
