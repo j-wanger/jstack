@@ -16,6 +16,7 @@ import { DEFAULT_LEAD, answer, outsideCheckFiles, readDecisions, runLead, standi
 import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
+import { recordClaim } from '../lib/claims.mjs';
 import { runAgent } from '../lib/agent.mjs';
 import { DEFAULT_READER, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
 
@@ -50,6 +51,8 @@ const USAGE = `usage: jstack <command> [options]
                               build -> checks -> review; at each judgment stop a fresh read-only Lead
                               decides; lands the accepted tip locally unless --no-land
   answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
+  claim <task> --outcome O<n> --cite <path> "<claim>"
+                              record an outcome claim citing a file inside this task's records
   report <task> [--json]      facts for the owner's report, from records
   status <task> [--json]      evidence-derived state and the next action
   wait <task> [--timeout-secs N]
@@ -542,6 +545,13 @@ async function main() {
       const o = parse(argv, {});
       answer(ctxOf(o._[0]), o._.slice(1).join(' '));
       return out('answered; the next Lead reads it in the decision log. Run `jstack drive` to continue.');
+    }
+    case 'claim': {
+      const o = parse(argv, { outcome: 'str', cite: 'str' });
+      const ctx = ctxOf(o._[0]);
+      const c = recordClaim(ctx, { outcome: o.outcome, cite: o.cite, claim: o._.slice(1).join(' ') });
+      writeSummary(ctx);
+      return out(`recorded claim ${c.outcome}: ${c.claim} — ${c.cite}`);
     }
     case 'report': {
       const o = parse(argv, { json: 'bool' });

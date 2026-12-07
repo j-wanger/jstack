@@ -125,8 +125,10 @@ If the task landed and its output is derived from data, check that output before
 
 If the repository's main checkout holds ignored inputs beyond caches (data, local config), also run the project suite once in the owner's layout. Make a throwaway copy of the landed tip with `git -C <repo> archive <tip> | tar -x -C <scratch dir>`, copy those ignored inputs into it, and run the suite there. Link them instead only when the suite writes to a separate output path; a write through a link overwrites the owner's data. Drive's normal suite run stays; this adds to it. A failure goes in line 1.
 
+Before reporting, record each “it works” claim with `jstack claim <task> --outcome O<n> --cite <path> "<claim>"`. Cite the actual file or screenshot you looked at inside this task's records; SUMMARY.md is a view, not evidence. Re-read the rewritten SUMMARY and check for changed citations. Claims do not block acceptance or landing, and recording a citation does not establish that it supports the claim. An outcome with no recorded claim is reported as not verified.
+
 Then write at most five lines:
-1. A verdict word and what now works (or what stopped it).
+1. A verdict word; list only recorded claims as what now works, each with its cited path (or say what stopped it).
 2. Calls waiting on the owner, each with the Lead's pick (the report's WAITING ON YOU).
 3. What was not verified; the report's "review notes" and "MUSTs the Lead disputed or struck" (one clause each, merged where they repeat; skip notes that only confirm something works); the builder's choices and open questions from its last report. A run can land with these open; they are the owner's to see.
 4. Test files added and deleted, and any budget change.
