@@ -171,7 +171,7 @@ async function cmdStart(argv) {
   // Discover command-named files exactly as the Lead does; indirect inputs are explicit.
   // Hash before creating records/worktrees, so an invalid --pin leaves no partial task.
   const pinSources = new Map(outsideCheckFiles({ worktree, checks, doneChecks: declaredDone }).map((p) => [p, 'command']));
-  for (const p of harmFiles({ worktree, harmCases })) pinSources.set(p, 'harm');
+  for (const p of harmFiles({ worktree: top, checks, doneChecks: declaredDone, harmCases })) pinSources.set(p, 'harm');
   for (const p of o.pin ?? []) {
     const absolute = path.resolve(p);
     pinSources.set(absolute, pinSources.has(absolute) ? 'command,--pin' : '--pin');
@@ -184,7 +184,7 @@ async function cmdStart(argv) {
   const playbook = o.playbook ? playbookRecord(o.playbook) : null;
   const playbookDefaults = playbook ? playbookLimits(playbook) : {};
   mkdirSync(paths.dir, { recursive: true });
-  const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases }, path.join(paths.dir, 'harm-inputs'));
+  const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases });
   copyFileSync(path.resolve(o.brief), paths.brief);
   let dataTrace;
   if (o.trace) {
