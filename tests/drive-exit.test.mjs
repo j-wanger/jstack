@@ -3,7 +3,8 @@
 // timeout) exits 1, with its stop line still printed. Run from the checkout root: node --test <file>
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -67,6 +68,25 @@ test('7. --timeout-secs reached exits 1 (work continues in its run)', T, () => {
     assert.equal(d.code, 1, `timeout: drive must exit 1 (got ${d.code}):\n${d.all}`);
     assert.match(d.all, /timeout/, d.all);
   } finally { f.nana('cancel', 't1'); }
+});
+
+test('a land that finishes after the drive deadline exits 0', T, () => {
+  const f = fixture(['build-ok', 'review-land']);
+  const accepted = f.nana('drive', 't1', '--no-land');
+  assert.equal(accepted.code, 0, accepted.all);
+  const git = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const dir = path.join(f.root, 'slow-bin');
+  mkdirSync(dir);
+  const shim = path.join(dir, 'git');
+  writeFileSync(shim, `#!/bin/sh\nif [ "$1" = merge ] && [ "$2" = --ff-only ]; then sleep 2; fi\nexec '${git}' "$@"\n`);
+  chmodSync(shim, 0o755);
+  f.env.PATH = dir + path.delimiter + f.env.PATH;
+  const d = f.nana('drive', 't1', '--timeout-secs', '1');
+  assert.equal(f.status().state, 'integrated', d.all);
+  assert.equal(d.code, 0, d.all);
+  assert.match(d.out, /drive: landed/);
+  assert.match(d.out, /drive: integrated/);
+  assert.doesNotMatch(d.out, /drive: timeout/);
 });
 
 test('8. negative control: other commands keep their exit codes (status 0)', T, () => {
