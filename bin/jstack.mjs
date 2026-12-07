@@ -7,8 +7,8 @@ import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listR
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
-import { harmCommands, harmFiles, harmKey, harmProblems, runHarms } from '../lib/harm.mjs';
-import { taskChecks, validateHarms, validateHarmInputs } from '../lib/task-checks.mjs';
+import { captureHarmInputs, harmCommands, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
+import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
@@ -121,7 +121,7 @@ const int = (v, name, def) => {
 };
 const out = (s) => process.stdout.write(`${s}\n`);
 
-function cmdStart(argv) {
+async function cmdStart(argv) {
   const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
@@ -149,7 +149,7 @@ function cmdStart(argv) {
   const base = o.base ?? git(top, ['branch', '--show-current']);
   if (!base) throw new Error('repository is on a detached HEAD; pass --base <branch>');
   const baseRev = git(top, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`]);
-  validateHarmInputs(declaredDone, harmCases, top);
+  await validateHarmStart({ repo: mainCheckout, worktree: top, baseRev, checks, doneChecks: declaredDone, harmCases, budget: { checkSecs: int(o['check-secs'], 'check-secs', 1800) } });
   if (o.plan !== undefined && o.row === undefined) throw new Error('--plan needs --row <id>');
   const briefText = readFileSync(path.resolve(o.brief), 'utf8');
   let servedOutcomes;
@@ -184,6 +184,7 @@ function cmdStart(argv) {
   const playbook = o.playbook ? playbookRecord(o.playbook) : null;
   const playbookDefaults = playbook ? playbookLimits(playbook) : {};
   mkdirSync(paths.dir, { recursive: true });
+  const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases }, path.join(paths.dir, 'harm-inputs'));
   copyFileSync(path.resolve(o.brief), paths.brief);
   let dataTrace;
   if (o.trace) {
@@ -206,7 +207,7 @@ function cmdStart(argv) {
   const record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
-    checks, pins, harmCases, ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
+    checks, pins, harmCases, ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
