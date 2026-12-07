@@ -3,7 +3,7 @@
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
@@ -241,7 +241,7 @@ const checkFileHashes = (record) => Object.fromEntries(outsideCheckFiles(record,
   try { return [p, sha256(readFileSync(p))]; } catch { return [p, null]; }
 }));
 function gateRecord({ record, paths }) {
-  const g = readJsonOrNull(gateFile(paths));
+  const g = readCurrentCheck(paths, gateFile(paths));
   if (!g || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
   if (!g.envHash || g.envHash !== checksEnvHash(record)) return null;
   if (harmCommands(record).length && (!g.harms || g.harms.stale || g.harms.problems.length || JSON.stringify(g.harms.key) !== JSON.stringify(harmKey(record)))) return null;
@@ -278,7 +278,7 @@ async function baseGate(ctx, { gate = false } = {}) {
     out(x.tail.trimEnd().split('\n').slice(-15).map((l) => `      | ${l}`).join('\n'));
   }
   if (gate) {
-    writeJsonAtomic(gateFile(paths), { revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, harms, problems: r.problems, results: r.results, ranAt: r.ranAt });
+    writeJsonAtomic(gateFile(paths), { checkGeneration: r.checkGeneration, revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, harms, problems: r.problems, results: r.results, ranAt: r.ranAt });
     out(`gate: base checks at ${r.revision.slice(0, 12)}`);
     for (const [i, x] of r.results.entries()) {
       out(`  ${entries[i].role} ${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
@@ -332,7 +332,7 @@ async function cmdDrive(ctx, o) {
   // started stops, so no path repeats without bound.
   const evidenceAt = (c, tip) => JSON.stringify([tip,
     listRuns(c.paths).filter((r) => r.name.endsWith('review') && r.end?.outcome === 'completed' && r.end.revision === tip).length,
-    readJsonOrNull(path.join(c.paths.checks, `${tip}.json`))?.ranAt ?? null,
+    readCurrentCheck(c.paths, path.join(c.paths.checks, `${tip}.json`))?.ranAt ?? null,
     readDecisions(c.paths).filter((d) => d.by === 'owner').length]);
   let lastRepair = null; // { mark, run } for the last repair build this drive started
   const repair = (c, s, opts) => {
@@ -442,7 +442,7 @@ async function cmdDrive(ctx, o) {
         if (r.decision === 'BUILD') { const why = repair(fresh, s, { lead: r.body }); if (why) return stopped(why); continue; }
         if (r.decision === 'REVIEW') {
           if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
-          let c = s.acceptance?.checks ? readJsonOrNull(path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
+          let c = s.acceptance?.checks ? readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
           if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
             // Failing checks go back to the builder before any review is spent.
