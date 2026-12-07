@@ -106,6 +106,24 @@ test('4. recovery: after the Lead is fixed, drive makes a fresh pre-review call 
   assert.equal(f.status().state, 'integrated', d.all);
 });
 
+// Origin: D-2, review 002 MUST 1.
+test('pre-review BUILD is reused after a failed reviewer launch is repaired', T, () => {
+  const f = fixture(['build-ok', 'review-land'], { brief: THREAT_BRIEF, lead: ['build', 'garbage'] });
+  f.nana('build', 't1', '--wait');
+  const pi = f.env.JSTACK_PI;
+  f.env.JSTACK_PI = path.join(f.root, 'missing-pi');
+  const first = f.nana('drive', 't1');
+  assert.match(first.all, /reviewer launch failed/, first.all);
+  assert.equal(f.leadCalls().length, 1, first.all);
+  assert.equal(f.status().state, 'ready-for-review', first.all);
+  f.env.JSTACK_PI = pi;
+  const retry = f.nana('drive', 't1');
+  assert.equal(f.leadCalls().length, 1, `reuse the valid pre-review BUILD:\n${retry.all}`);
+  assert.equal(retry.code, 0, retry.all);
+  assert.equal(builds(f).length, 1, 'pre-review BUILD is not carried out');
+  assert.equal(f.status().state, 'integrated', retry.all);
+});
+
 test('5. negative control (passes at base): a working pre-review Lead behaves as today', T, () => {
   // REVIEW with questions: the questions reach the first review and the run lands.
   const q = fixture(['build-ok', 'review-land'], { brief: THREAT_BRIEF, lead: ['questions'] });
