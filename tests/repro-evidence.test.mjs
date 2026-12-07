@@ -195,3 +195,27 @@ test('7. negative control (passes at base): a jstack-repro/ file the owner commi
     assert.equal(f.g('rev-parse', `${f.baseHead()}^2`), newBase, 'landed through the base merge');
   } finally { f.done(); }
 });
+
+test('8. externally fast-forwarding main to the task tip does not erase task-owned review evidence', T, () => {
+  const evidence = 'jstack-repro/connectivity.cjs';
+  const f = setup({ modes: ['build-ok', 'review-land'], actions: [{ write: evidence, text: "console.log('probe')\n" }] });
+  try {
+    manual(f);
+    assert.equal(f.accept().accepted, false, 'evidence is refused before main moves');
+    const tip = f.tip();
+    f.g('merge', '--ff-only', 'jstack/t1');
+    assert.equal(f.baseHead(), tip, 'owner fast-forwarded main outside jstack');
+    assert.equal(f.g('show', `${tip}:${evidence}`), "console.log('probe')", 'source commit still carries the evidence');
+    const acc = f.accept();
+    assert.equal(acc.accepted, false, 'moving main must not erase task-owned evidence');
+    assert.ok(acc.problems.some((p) => p.includes(evidence) && /record/i.test(p)), JSON.stringify(acc));
+    const s = f.status();
+    assert.notEqual(s.state, 'accepted');
+    assert.ok(JSON.stringify(s).includes(evidence));
+    const i = f.jstack('integrate', 't1');
+    assert.notEqual(i.code, 0, i.all);
+    assert.ok(i.all.includes(evidence) && /record/i.test(i.all), i.all);
+    const d = f.jstack('drive', 't1');
+    assert.ok(d.all.split('\n').some((l) => l.includes('drive: stopped') && l.includes(evidence) && /record/i.test(l)), d.all);
+  } finally { f.done(); }
+});
