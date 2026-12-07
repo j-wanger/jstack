@@ -1,6 +1,10 @@
 // Done check for jstack B3-4: follow-ups from the independent review of batch 3.
 // Run from a jstack checkout: node --test <this file>.
 import { test } from 'node:test';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { findTask } from '../lib/store.mjs';
+import { startReview, waitRun } from '../lib/runs.mjs';
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,4 +79,74 @@ test('an unstarted build directory (no run.json) left by a failed admission does
   const b = f.nana('build', 't1', '--message', 'continue', '--wait');
   assert.equal(b.code, 0, b.all);
   assert.equal(f.calls().length, 2, 'the second build ran');
+});
+
+// Origin: B3-4 review 002 MUST 1
+// Interleave a separate CLI exactly where the review directory has been created,
+// as in the kept admission.mjs probe. Inspect files directly, not the archival helper.
+test('live review preparation owns admission; failed preparation does not strand a run', T, async () => {
+  for (const concurrent of ['recover', 'build', 'normal', 'failure']) {
+    const f = fixture(['build-bug', 'review-sendback', 'build-fix']);
+    assert.equal(f.nana('build', 't1', '--wait').code, 0);
+    const env = { ...process.env };
+    const mkdir = fs.mkdirSync;
+    const write = fs.writeFileSync;
+    const buildDir = path.join(f.taskDir, 'runs', '001-build');
+    const before = ['run.json', 'end.json'].map((name) => readFileSync(path.join(buildDir, name), 'utf8'));
+    let interleaved = false;
+    let rival;
+    try {
+      Object.assign(process.env, f.env);
+      const ctx = findTask('t1');
+      fs.mkdirSync = function (dir, ...args) {
+        const result = mkdir(dir, ...args);
+        if (!interleaved && String(dir).endsWith('002-review')) {
+          interleaved = true;
+          if (concurrent === 'recover') rival = f.nana('recover', 't1');
+          if (concurrent === 'build') rival = f.nana('build', 't1', '--message', 'continue', '--wait');
+        }
+        return result;
+      };
+      fs.writeFileSync = function (file, ...args) {
+        if (concurrent === 'failure' && String(file).endsWith('review-prompt.md')) throw new Error('injected review preparation failure');
+        return write(file, ...args);
+      };
+      syncBuiltinESMExports();
+      if (concurrent === 'failure') {
+        assert.throws(() => startReview(ctx), /injected review preparation failure/);
+      } else {
+        const launched = startReview(ctx);
+        assert.equal(launched.runName, '002-review');
+      }
+      fs.mkdirSync = mkdir;
+      fs.writeFileSync = write;
+      syncBuiltinESMExports();
+      assert.equal(interleaved, true);
+      if (rival) assert.notEqual(rival.code, 0, `${concurrent} must refuse live admission: ${rival.all}`);
+      if (concurrent === 'failure') {
+        assert.equal(existsSync(path.join(f.taskDir, 'run.lock')), false);
+        assert.equal(existsSync(path.join(f.taskDir, 'runs', '002-review')), false);
+        const retry = f.nana('review', 't1', '--wait');
+        assert.equal(retry.code, 0, retry.all);
+      } else {
+        assert.equal((await waitRun(ctx.paths, { timeoutSecs: 30 })).done, true);
+      }
+      const reviewDir = path.join(f.taskDir, 'runs', '002-review');
+      assert.ok(readFileSync(path.join(reviewDir, 'review-prompt.md'), 'utf8').length > 0);
+      const end = JSON.parse(readFileSync(path.join(reviewDir, 'end.json'), 'utf8'));
+      assert.equal(end.outcome, 'completed');
+      assert.equal(end.verdict, 'SEND-BACK');
+      assert.deepEqual(['run.json', 'end.json'].map((name) => readFileSync(path.join(buildDir, name), 'utf8')), before);
+      if (concurrent === 'failure') {
+        const next = f.nana('build', 't1', '--message', 'continue', '--wait');
+        assert.equal(next.code, 0, next.all);
+      }
+    } finally {
+      fs.mkdirSync = mkdir;
+      fs.writeFileSync = write;
+      syncBuiltinESMExports();
+      for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];
+      Object.assign(process.env, env);
+    }
+  }
 });
