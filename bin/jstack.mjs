@@ -401,18 +401,15 @@ async function cmdDrive(ctx, o) {
             return out(standing.body);
           }
           const asked = readDecisions(fresh.paths).some((d) => d.by === 'lead' && d.stop === 'pre-review' && d.tip === s.tip && d.decision === 'REVIEW');
-          const skipped = readJsonl(fresh.paths.events).some((e) => e.kind === 'pre-review-skipped' && e.tip === s.tip);
-          if (!asked && !skipped) {
+          // Old skip events are not a usable Lead call; failures must be called afresh.
+          if (!asked) {
             out(`drive: pre-review at ${s.tip.slice(0, 12)} — running a fresh Lead for reviewer questions`);
             const diff = git(fresh.record.worktree, ['diff', `${fresh.record.baseRev}..${s.tip}`]).slice(0, 40000);
             const r = await runLead(fresh, { kind: 'pre-review', run: s.tip, output: diff }, s);
+            if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem})${r.reason ? `: ${r.reason}` : ''}; see ${r.dir}`);
             if (r.decision === 'PARK' || r.decision === 'STOP') { stopped(`the Lead decided ${r.decision} at pre-review`); return out(r.body); }
             if (r.decision !== 'REVIEW') {
-              // A Lead failure never blocks review; record it once per tip so it is not retried each pass.
-              event(fresh.paths, 'pre-review-skipped', { tip: s.tip, problem: r.problem ?? `decision ${r.decision}` });
-              out(r.decision
-                ? `drive: pre-review Lead decided ${r.decision}, which this stop does not carry out (its body is logged, not acted on); reviewing without questions`
-                : `drive: pre-review Lead unusable (${r.problem}); reviewing without questions`);
+              out(`drive: pre-review Lead decided ${r.decision}, which this stop does not carry out (its body is logged, not acted on); reviewing without questions`);
             }
           }
         }
@@ -437,7 +434,7 @@ async function cmdDrive(ctx, o) {
         }
         out(`drive: ${stop.kind} at ${s.tip.slice(0, 12)} — running a fresh Lead`);
         const r = await runLead(fresh, stop, s);
-        if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem}); see ${r.dir}`);
+        if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem})${r.reason ? `: ${r.reason}` : ''}; see ${r.dir}`);
         out(`drive: Lead decided ${r.decision} (${r.dir})`);
         if (r.decision === 'BUILD') { const why = repair(fresh, s, { lead: r.body }); if (why) return stopped(why); continue; }
         if (r.decision === 'REVIEW') {
