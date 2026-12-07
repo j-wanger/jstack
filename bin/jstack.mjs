@@ -7,8 +7,8 @@ import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listR
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
-import { harmCommands, harmFiles, harmKey, runHarms } from '../lib/harm.mjs';
-import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
+import { harmCommands, harmFiles, harmKey, harmProblems, runHarms } from '../lib/harm.mjs';
+import { taskChecks, validateHarms, validateHarmInputs } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
@@ -149,6 +149,8 @@ function cmdStart(argv) {
   const base = o.base ?? git(top, ['branch', '--show-current']);
   if (!base) throw new Error('repository is on a detached HEAD; pass --base <branch>');
   const baseRev = git(top, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`]);
+  validateHarmInputs(declaredDone, harmCases, top);
+  if (o.plan !== undefined && o.row === undefined) throw new Error('--plan needs --row <id>');
   const briefText = readFileSync(path.resolve(o.brief), 'utf8');
   let servedOutcomes;
   let outcomePlan;
@@ -241,7 +243,7 @@ function gateRecord({ record, paths }) {
   const g = readJsonOrNull(gateFile(paths));
   if (!g || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
   if (!g.envHash || g.envHash !== checksEnvHash(record)) return null;
-  if (harmCommands(record).length && (!g.harms || g.harms.problems.length || JSON.stringify(g.harms.key) !== JSON.stringify(harmKey(record)))) return null;
+  if (harmCommands(record).length && (!g.harms || g.harms.stale || g.harms.problems.length || JSON.stringify(g.harms.key) !== JSON.stringify(harmKey(record)))) return null;
   if (!g.files || JSON.stringify(g.files) !== JSON.stringify(checkFileHashes(record))) return null;
   if (g.results?.length !== record.checks.length || g.results.some((x, i) => x.command !== record.checks[i])) return null;
   const wt = worktreeState(record);
@@ -367,6 +369,12 @@ async function cmdDrive(ctx, o) {
         mergeLocked = true;
       }
       if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
+      if (!['ready-to-build', 'integrated', 'interrupted', 'uncommitted', 'broken'].includes(s.state) && harmProblems(fresh).length) {
+        await runHarms(fresh);
+        const problems = harmProblems(fresh);
+        if (problems.length) return stopped(problems.join('; '));
+        continue;
+      }
       if (s.state === 'ready-to-build') {
         const gate = await baseGate(fresh);
         if (gate) return stopped(gate);
