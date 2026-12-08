@@ -12,9 +12,13 @@ In a VM, use one of the emitters below inside the test instead of the first comm
 Capture the runner's raw stdout log, then decode it on the host **before** measuring
 anything. Use a unique tag and output path per run. Decode exit **0** means the
 complete file was verified; **2** means transport failure, not a judge's **1**
-(artifact fails the judgment). CLI/IO errors exit **1** with the real error.
+(artifact fails the judgment). CLI/IO errors exit **1** with the real error,
+except that a transport failure still exits **2** if its failed-log copy cannot
+be saved; that message includes both the transport reason and the IO error.
 Do not continue a judge after a nonzero decode exit, even if an older output exists.
-The destination directory must already exist.
+The destination directory must already exist. An output naming the source log
+itself (including alternate path spellings, symlinks or hard links) is refused
+before any writes, with exit **1** and both paths in the message.
 
 ## Origin and rationale
 

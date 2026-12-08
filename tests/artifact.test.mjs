@@ -1,3 +1,4 @@
+// Origin: F-1
 // F-1 done check: `jstack artifact emit|decode`, the checked, sent-twice transport for pulling a file
 // (a render, a capture) out of a test runner's stdout log. Format: docs/artifact-transport.md (spec v1,
 // fixed in the brief). decode recovers each chunk from any intact copy, verifies the whole SHA-256,
@@ -7,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
@@ -205,6 +206,28 @@ test('a7. other transport failures exit 2 with the reason: header lost in both c
   const body = `${PREFIX} FIXTURE head ${(base.length - 2) / 2} ${buf.length} ${sha(Buffer.from('not the file'))}`;
   const forged = base.map((l, i) => (i === at.head1 || i === at.head2 ? `${body} ${check(body)}` : l));
   assert.match(decodeFails(dir, forged, 'FIXTURE', 'sha').r.all, /SHA-?256/i);
+});
+
+// Regression origin: F-1 review 002, same-path decode destroyed its source log.
+test('decode refuses output aliases of its source log without changing the log', T, () => {
+  const dir = tmp();
+  const log = path.join(dir, 'runner.log');
+  const original = Buffer.from(asLog(specLines(Buffer.from('render bytes'), 'SAME')));
+  writeFileSync(log, original);
+  const symlink = path.join(dir, 'symlink.log');
+  const hardlink = path.join(dir, 'hardlink.log');
+  symlinkSync(log, symlink);
+  linkSync(log, hardlink);
+  const before = readdirSync(dir).sort();
+  for (const output of [log, `${dir}/./runner.log`, symlink, hardlink]) {
+    const r = jstack('artifact', 'decode', log, '--tag', 'SAME', '--out', output);
+    assert.equal(r.code, 1, `source log alias must be a usage error: ${r.all}`);
+    assert.ok(r.all.includes(log), `error names source: ${r.all}`);
+    assert.ok(r.all.includes(output), `error names output: ${r.all}`);
+    assert.deepEqual(readFileSync(log), original, 'source log is byte-identical');
+    assert.deepEqual(readFileSync(output), original, 'alias is byte-identical');
+    assert.deepEqual(readdirSync(dir).sort(), before, 'no output, temp or failed-log copy written');
+  }
 });
 
 test('a8. docs/artifact-transport.md carries the spec and emitters; its Python emitter produces exactly the spec lines', T, (t) => {
