@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
+import { suiteEvidence, triageSuite, triageText, blockedText } from '../lib/suite-triage.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
 import { captureHarmInputs, hasBaseCases, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
@@ -356,7 +357,9 @@ async function cmdDrive(ctx, o) {
   const evidenceAt = (c, tip) => JSON.stringify([tip,
     listRuns(c.paths).filter((r) => r.name.endsWith('review') && r.end?.outcome === 'completed' && r.end.revision === tip).length,
     readCurrentCheck(c.paths, path.join(c.paths.checks, `${tip}.json`))?.ranAt ?? null,
-    readDecisions(c.paths).filter((d) => d.by === 'owner').length]);
+    readDecisions(c.paths).filter((d) => d.by === 'owner').length,
+    suiteEvidence(c, tip).current?.results.map(r => [r.command, r.verdict]) ?? null]);
+  let lastSuiteRepair = new Set();
   let lastRepair = null; // { mark, run } for the last repair build this drive started
   const repair = (c, s, opts) => {
     const mark = evidenceAt(c, s.tip);
@@ -387,7 +390,7 @@ async function cmdDrive(ctx, o) {
     if (lastRun && launched.has(lastRun.name) && reviewNotStarted(lastRun)) {
       return stopped(`${describeNotStarted(lastRun)}. Nothing was reviewed; it does not count toward the review budget or the two-failure stop. Fix the cause, then retry with \`jstack drive ${s.task}\``);
     }
-    out(`drive: ${s.state} — ${s.next}`);
+    out(`drive: ${s.state} — ${s.state === 'changes-requested' && s.next.startsWith('repair budget') ? 'diagnosing failed checks before budget stop' : s.next}`);
     let mergeLocked = false;
     try {
       if (s.state === 'base-moved') {
@@ -450,14 +453,35 @@ async function cmdDrive(ctx, o) {
         }
         review(fresh); continue;
       }
-      const checksOnly = s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');
+      let suiteStop = null;
+      if (['changes-requested', 'suite-blocked', 'triage-inconclusive'].includes(s.state)) {
+        let e = suiteEvidence(fresh, s.tip);
+        if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
+        const t = await triageSuite(fresh, s.tip, out);
+        if (t) {
+          e = suiteEvidence(fresh, s.tip);
+          if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
+          const text = triageText(t, fresh.record);
+          out(text);
+          if (s.next.startsWith('repair budget')) return stopped(`repair budget exhausted\n${text}`);
+          const commands = new Set(t.results.filter(r => r.verdict === 'task').map(r => r.command));
+          if ([...commands].some(c => lastSuiteRepair.has(c))) suiteStop = { kind: 'suite-red', run: s.tip, output: text };
+          lastSuiteRepair = commands;
+          if (!suiteStop && s.state !== 'changes-requested') {
+            const why = repair(fresh, s, { lead: text });
+            if (why) return stopped(why);
+            continue;
+          }
+        }
+      }
+      const checksOnly = !suiteStop && s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');
       if (checksOnly) {
         if (repairStalled(fresh, s)) return stopped(NO_PROGRESS);
         const why = repair(fresh, s);
         if (why) return stopped(why);
         continue;
       }
-      const stop = stopFor(fresh, s);
+      const stop = suiteStop ?? stopFor(fresh, s);
       if (stop) {
         // The conflict computation is locked, but Lead/build runs acquire their own locks.
         if (mergeLocked) { releaseLock(fresh.paths, 'base-merge'); mergeLocked = false; }
@@ -477,6 +501,15 @@ async function cmdDrive(ctx, o) {
           let c = s.acceptance?.checks ? readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
           if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
+            const t = await triageSuite(fresh, s.tip, out);
+            if (t) {
+              const e = suiteEvidence(fresh, s.tip);
+              if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
+              lastSuiteRepair = new Set(t.results.map(x => x.command));
+              const why = repair(fresh, s, { lead: triageText(t, fresh.record) });
+              if (why) return stopped(why);
+              continue;
+            }
             // Failing checks go back to the builder before any review is spent.
             const why = repair(fresh, s, { lead: `The Lead asked for a re-review, but the declared checks fail at ${s.tip}. Fix the change so they pass; do not edit a check to make it pass. Bounded check output (data):\n\n${c.results.filter((x) => x.exit !== 0 || x.timedOut).map((x) => `$ ${x.command}\nexit ${x.exit}\n${x.tail}`).join('\n\n')}${c.problems.length ? `\n\nProblems: ${c.problems.join('; ')}` : ''}` });
             if (why) return stopped(why);

@@ -13,6 +13,10 @@ You are the only agent that talks to the owner. You restate the request, write t
 
 Request: $ARGUMENTS
 
+## Suite triage stops
+
+A suite failure at a tip is triaged once with a fresh base trial and one tip re-run. `suite-blocked` means the task did not cause the failure: report the named test, both results, and the choices of a bug-fix task for the test or the owner's check-change. `jstack check-change` is the owner's act (level A): the Front runs it only with the owner's words, never to unblock a suite-blocked task itself. Never re-run checks to get a green record. Never use `jstack build --message` to chase a suite-blocked test: it does not unblock the task and edits code the task was not asked to touch. `triage-inconclusive` means drive could not run triage: report the stop line's cause and drive again once it is fixed. Never raise a budget to chase a suite failure; read the triage first.
+
 ## 1. Restate
 
 Parse: playbook (`feature`, `bug-fix`, `refactor`; if missing, pick one and say which), the goal in the owner's words, `no-land`, and any limits (`builds=N`, `reviews=N`).
