@@ -9,7 +9,7 @@ import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, star
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
 import { captureHarmInputs, hasBaseCases, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
-import { deriveStatus, formatStatus, reviewEvidenceProblems } from '../lib/status.mjs';
+import { deriveStatus, formatStatus, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
@@ -372,6 +372,7 @@ async function cmdDrive(ctx, o) {
   };
   const NO_PROGRESS = 'the last repair made no new commit, review, check result or owner decision, and did not report DONE; diagnose or replan';
   let commitNudged = false;
+  let landRaces = 0;
   const failed = (message) => { process.exitCode = 1; return out(message); };
   const stopped = (why) => failed(`drive: stopped — ${why}`);
   // Reviews this drive launched. One that never started (its checkout or launch failed) is not
@@ -432,7 +433,7 @@ async function cmdDrive(ctx, o) {
           // Reuse completed calls, not PARK/STOP or old skip events; failures must be called afresh.
           if (!asked) {
             out(`drive: pre-review at ${s.tip.slice(0, 12)} — running a fresh Lead for reviewer questions`);
-            const diff = git(fresh.record.worktree, ['diff', `${fresh.record.baseRev}..${s.tip}`]).slice(0, 40000);
+            const diff = git(fresh.record.worktree, ['diff', `${taskBase(fresh.record, s.tip)}..${s.tip}`]).slice(0, 40000);
             const r = await runLead(fresh, { kind: 'pre-review', run: s.tip, output: diff }, s);
             if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem})${r.reason ? `: ${r.reason}` : ''}; see ${r.dir}`);
             if (r.decision === 'PARK' || r.decision === 'STOP') { stopped(`the Lead decided ${r.decision} at pre-review`); return out(r.body); }
@@ -500,6 +501,12 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'accepted' && land) { const r = integrate(fresh); out(`drive: landed ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
     } catch (error) {
+      if (error.code === 'BASE_MOVED') {
+        event(fresh.paths, 'land-raced', { baseHeadSeen: error.baseHeadSeen, baseHeadNow: error.baseHeadNow });
+        out(`drive: ${fresh.record.base} moved during land to ${error.baseHeadNow}; merging`);
+        if (++landRaces >= 3) return stopped('lost the land race 3 times; drive again');
+        continue;
+      }
       return stopped(error.message);
     } finally {
       if (mergeLocked) releaseLock(fresh.paths, 'base-merge');

@@ -2,7 +2,7 @@
 
 A build process, not an always-on agent: every run starts with the owner's `/build`.
 
-Flow: build → checks → review → local land. If the base moves under a reviewed tip, drive merges it in the clean task worktree and re-runs checks; the review carries only when the tree is the computed merge. Conflicts stop for a fresh Lead with the conflicting paths; neither branch is changed.
+Flow: build → merge moved base → checks → review → local land. Drive merges a moved base in the clean task worktree before checks and review (repairing a pending SEND-BACK first); an existing LAND review carries only when the tree is the computed merge. Conflicts stop for a fresh Lead with the conflicting paths; neither branch is changed.
 
 ```
 /build <feature|bug-fix|refactor> <goal> [no-land] [builds=N] [reviews=N]
@@ -29,6 +29,8 @@ Flow: build → checks → review → local land. If the base moves under a revi
 `jstack drive` exits **0** only when the task is integrated (including an already-integrated task), or accepted with `--no-land`. Every other end exits **1**: stops, Lead PARK/STOP or failure, base gate/conflict, exhausted budgets, no progress, step limit, timeout, and errors. Stop lines remain on stdout. A background notification with exit 1 does not by itself mean jstack crashed: read the stop line for the reason and next action. A timeout leaves any active run working.
 
 `SUMMARY.md` is the one place to see the outcome, **What changed** (commits, files, builder summaries), **How it was checked** (declared commands, results, revision, duration, review probes and code-only answers, Lead calls), and **What is still risky** (review notes, set-aside MUSTs, builder omissions/questions, outside-builder commits, budget changes, and missing evidence). Historical reviews are labeled separately; computed-merge review coverage names the actual reviewed revision. Missing records never imply verification. The file is a view of records and git, never an input to acceptance or any runner decision. It lives outside check/review checkouts; a write failure is reported without replacing drive's stop message. Independent review and declared checks are unchanged.
+
+Landing is serialised by `<records>/<project>/.land.lock`; a live holder is waited on, while a stale or unreadable lock stops with its path and pid (if readable): confirm no jstack integrate is running, then remove that file manually.
 
 ## Running drive in a container
 
