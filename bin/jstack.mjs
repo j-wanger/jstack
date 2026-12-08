@@ -360,11 +360,16 @@ async function cmdDrive(ctx, o) {
     readDecisions(c.paths).filter((d) => d.by === 'owner').length,
     suiteEvidence(c, tip).current?.results.map(r => [r.command, r.verdict]) ?? null]);
   let lastSuiteRepair = new Set();
+  let pendingSuiteStop = null;
+  const taskCommands = (t) => new Set((t?.results ?? []).filter(r => r.verdict === 'task').map(r => r.command));
+  const repeatsSuiteRepair = (t) => [...taskCommands(t)].some(command => lastSuiteRepair.has(command));
   let lastRepair = null; // { mark, run } for the last repair build this drive started
   const repair = (c, s, opts) => {
     const mark = evidenceAt(c, s.tip);
     if (lastRepair?.mark === mark) return `two repairs in a row at ${s.tip.slice(0, 12)} with nothing new in between (no new commit, review, check result or owner decision); diagnose or replan`;
+    const commands = taskCommands(suiteEvidence(c, s.tip).current);
     lastRepair = { mark, run: startBuild(c, opts).runName };
+    if (commands.size) lastSuiteRepair = commands;
     return null;
   };
   // The last repair changed nothing drive can see and did not report DONE.
@@ -453,7 +458,8 @@ async function cmdDrive(ctx, o) {
         }
         review(fresh); continue;
       }
-      let suiteStop = null;
+      let suiteStop = pendingSuiteStop;
+      pendingSuiteStop = null;
       if (['changes-requested', 'suite-blocked', 'triage-inconclusive'].includes(s.state)) {
         let e = suiteEvidence(fresh, s.tip);
         if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
@@ -463,10 +469,8 @@ async function cmdDrive(ctx, o) {
           if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
           const text = triageText(t, fresh.record);
           out(text);
-          if (s.next.startsWith('repair budget')) return stopped(`repair budget exhausted\n${text}`);
-          const commands = new Set(t.results.filter(r => r.verdict === 'task').map(r => r.command));
-          if ([...commands].some(c => lastSuiteRepair.has(c))) suiteStop = { kind: 'suite-red', run: s.tip, output: text };
-          lastSuiteRepair = commands;
+          if (repeatsSuiteRepair(t)) suiteStop = { kind: 'suite-red', run: s.tip, output: text };
+          if (!suiteStop && s.next.startsWith('repair budget')) return stopped(`repair budget exhausted\n${text}`);
           if (!suiteStop && s.state !== 'changes-requested') {
             const why = repair(fresh, s, { lead: text });
             if (why) return stopped(why);
@@ -497,6 +501,7 @@ async function cmdDrive(ctx, o) {
         out(`drive: Lead decided ${r.decision} (${r.dir})`);
         if (r.decision === 'BUILD') { const why = repair(fresh, s, { lead: r.body }); if (why) return stopped(why); continue; }
         if (r.decision === 'REVIEW') {
+          if (stop.kind === 'suite-red') return stopped('REVIEW cannot repair a repeated task-caused suite failure; the Lead must BUILD or PARK');
           if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
           let c = s.acceptance?.checks ? readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
           if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
@@ -505,8 +510,12 @@ async function cmdDrive(ctx, o) {
             if (t) {
               const e = suiteEvidence(fresh, s.tip);
               if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
-              lastSuiteRepair = new Set(t.results.map(x => x.command));
-              const why = repair(fresh, s, { lead: triageText(t, fresh.record) });
+              const text = triageText(t, fresh.record);
+              if (repeatsSuiteRepair(t)) {
+                pendingSuiteStop = { kind: 'suite-red', run: s.tip, output: text };
+                continue;
+              }
+              const why = repair(fresh, s, { lead: text });
               if (why) return stopped(why);
               continue;
             }
