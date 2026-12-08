@@ -21,8 +21,14 @@ import { runAgent } from '../lib/agent.mjs';
 import { DEFAULT_READER, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
 
 import { checkPlan, rowOutcomes } from '../lib/plan.mjs';
+import { ArtifactTransportError, decodeArtifact, emitArtifact } from '../lib/artifact.mjs';
 
 const USAGE = `usage: jstack <command> [options]
+
+  artifact emit <file> --tag T
+                              emit a checked, sent-twice file transport to stdout
+  artifact decode <log> --tag T --out <file>
+                              recover and verify an artifact; transport errors exit 2 and keep the log
 
   plan check <plan.md> [--request <file>] [--json]
                               check outcome journeys, evidence and request sentence coverage
@@ -504,6 +510,16 @@ function publishSummary(ctx, print = true) {
 async function main() {
   const [cmd, ...argv] = process.argv.slice(2);
   switch (cmd) {
+    case 'artifact': {
+      const [action, ...args] = argv;
+      if (action !== 'emit' && action !== 'decode') throw new Error('artifact needs emit or decode');
+      const o = parse(args, action === 'emit' ? { tag: 'str' } : { tag: 'str', out: 'str' });
+      if (o._.length !== 1 || !o.tag || (action === 'decode' && !o.out)) {
+        throw new Error(`artifact ${action} needs <${action === 'emit' ? 'file' : 'log'}> --tag T${action === 'decode' ? ' --out <file>' : ''}`);
+      }
+      if (action === 'emit') return emitArtifact(o._[0], o.tag);
+      return decodeArtifact(o._[0], o.tag, o.out);
+    }
     case undefined: case 'help': case '--help': case '-h': return out(USAGE);
     case '_supervise': return supervise(argv[0], argv[1], argv[2]);
     case 'start': return cmdStart(argv);
@@ -717,4 +733,4 @@ async function main() {
   }
 }
 
-main().catch((error) => { process.stderr.write(`jstack: ${error.message}\n`); process.exitCode = 1; });
+main().catch((error) => { process.stderr.write(`jstack: ${error.message}\n`); process.exitCode = error instanceof ArtifactTransportError ? 2 : 1; });
