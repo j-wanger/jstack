@@ -181,6 +181,34 @@ test('g8. accept manifest: one accept case, its listed files pinned and judged; 
   assert.match(sg.all, /rejects a legitimate alternative/i, sg.all);
 });
 
+// Origin: F-2, run 005-review MUST 1: empty and emptied manifests lost their identity.
+for (const initiallyEmpty of [false, true]) test(`manifest ${initiallyEmpty ? 'empty at start' : 'emptied then refilled'} pins new members on check-change`, T, () => {
+  const j = judgeDir();
+  if (initiallyEmpty) j.w('good-manifest.json', { files: [] });
+  const f = start(j, ['--no-harm', 'accept evidence only', '--accept', `${done(j.judge)} ${j.goodManifest}`]);
+  const task = () => JSON.parse(readFileSync(path.join(f.taskDir, 'task.json'), 'utf8'));
+  const manifest = () => task().harmInputs.find((input) => input.path === j.goodManifest);
+  const change = () => {
+    const result = f.nana('check-change', 't1', '--reason', 'owner: refresh manifest evidence');
+    assert.equal(result.code, 0, result.all);
+  };
+  assert.equal(manifest().manifest, true, 'capture records manifest identity even for an empty list');
+  if (!initiallyEmpty) {
+    j.w('good-manifest.json', { files: [] });
+    change();
+    assert.equal(manifest().manifest, true, 'emptying keeps manifest identity');
+    assert.deepEqual(manifest().files, []);
+    assert.ok(pinned(f).includes(j.t0), 'removed members retain their pins');
+  }
+  const added = j.w('replacement.json', { halo: 0, soft: true });
+  j.w('good-manifest.json', { files: ['replacement.json'] });
+  change();
+  assert.equal(manifest().manifest, true);
+  assert.deepEqual(manifest().files.map((file) => file.path), [added]);
+  assert.ok(pinned(f).includes(added), 'the new member is pinned');
+  assert.ok(lastCheckChange(f).files.some((file) => file.path === added && file.before === null && file.after));
+});
+
 // Origin: F-2, run 002-review MUST 1: legacy plain inputs were reinterpreted as manifests.
 test('legacy check-change preserves a stored plain input with an invalid files marker', T, () => {
   const j = judgeDir();
