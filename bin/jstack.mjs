@@ -7,7 +7,7 @@ import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listR
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
-import { captureHarmInputs, harmCommands, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
+import { captureHarmInputs, hasBaseCases, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus, reviewEvidenceProblems } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
@@ -34,7 +34,7 @@ const USAGE = `usage: jstack <command> [options]
                               check outcome journeys, evidence and request sentence coverage
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
         [--plan <plan.md> --row <id>] (plan defaults to <trace dir>/plan.md)
-        [--done "<cmd>"]... (--harm "<cmd>"... | --no-harm "<why>") [--pin <file>]... --check "<suite>" [--check "<suite>"]...
+        [--done "<cmd>"]... (--harm "<cmd>"... | --no-harm "<why>") [--accept "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
         [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
@@ -132,7 +132,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 async function cmdStart(argv) {
-  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
     process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');
@@ -148,7 +148,9 @@ async function cmdStart(argv) {
   const suite = o.check ?? [];
   const declaredDone = o.done ?? suite.slice(0, 1);
   const harmCases = o.harm ?? [];
+  const acceptCases = o.accept ?? [];
   validateHarms(declaredDone, harmCases, o['no-harm'], o.playbook);
+  validateHarms(declaredDone, acceptCases, undefined, undefined);
   // One execution satisfies both declarations when a command is repeated; its done role wins.
   const checks = o.done ? [...new Set([...declaredDone, ...suite])] : suite;
   if (!suite.length) throw new Error('declare the project checks with --check "<cmd>" (repeatable); acceptance needs passing project checks at the reviewed revision');
@@ -159,7 +161,7 @@ async function cmdStart(argv) {
   const base = o.base ?? git(top, ['branch', '--show-current']);
   if (!base) throw new Error('repository is on a detached HEAD; pass --base <branch>');
   const baseRev = git(top, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`]);
-  await validateHarmStart({ repo: mainCheckout, worktree: top, baseRev, checks, doneChecks: declaredDone, harmCases, budget: { checkSecs: int(o['check-secs'], 'check-secs', 1800) } });
+  await validateHarmStart({ repo: mainCheckout, worktree: top, baseRev, checks, doneChecks: declaredDone, harmCases, acceptCases, budget: { checkSecs: int(o['check-secs'], 'check-secs', 1800) } });
   if (o.plan !== undefined && o.row === undefined) throw new Error('--plan needs --row <id>');
   const briefText = readFileSync(path.resolve(o.brief), 'utf8');
   let servedOutcomes;
@@ -182,6 +184,7 @@ async function cmdStart(argv) {
   // Hash before creating records/worktrees, so an invalid --pin leaves no partial task.
   const pinSources = new Map(outsideCheckFiles({ worktree, checks, doneChecks: declaredDone }).map((p) => [p, 'command']));
   for (const p of harmFiles({ worktree: top, checks, doneChecks: declaredDone, harmCases })) pinSources.set(p, 'harm');
+  if (acceptCases.length) for (const p of harmFiles({ worktree: top, checks, doneChecks: declaredDone, acceptCases })) pinSources.set(p, 'accept');
   for (const p of o.pin ?? []) {
     const absolute = path.resolve(p);
     pinSources.set(absolute, pinSources.has(absolute) ? 'command,--pin' : '--pin');
@@ -194,7 +197,7 @@ async function cmdStart(argv) {
   const playbook = o.playbook ? playbookRecord(o.playbook) : null;
   const playbookDefaults = playbook ? playbookLimits(playbook) : {};
   mkdirSync(paths.dir, { recursive: true });
-  const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases });
+  const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases, acceptCases });
   copyFileSync(path.resolve(o.brief), paths.brief);
   let dataTrace;
   if (o.trace) {
@@ -217,7 +220,7 @@ async function cmdStart(argv) {
   const record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
-    checks, pins, harmCases, ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
+    checks, pins, harmCases, ...(acceptCases.length ? { acceptCases } : {}), ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
@@ -254,7 +257,10 @@ function gateRecord({ record, paths }) {
   const g = readCurrentCheck(paths, gateFile(paths));
   if (!g || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
   if (!g.envHash || g.envHash !== checksEnvHash(record)) return null;
-  if (harmCommands(record).length && (!g.harms || g.harms.stale || g.harms.problems.length || JSON.stringify(g.harms.key) !== JSON.stringify(harmKey(record)))) return null;
+  if (hasBaseCases(record) && (!g.harms || g.harms.stale || g.harms.problems.length || JSON.stringify(g.harms.key) !== JSON.stringify(harmKey(record)))) return null;
+  for (const [commands, results] of [[record.harmCases ?? [], g.harms?.results ?? []], [record.acceptCases ?? [], g.harms?.acceptResults ?? []]]) {
+    if (commands.length !== results.length || commands.some((c, i) => results[i]?.command !== c)) return null;
+  }
   if (!g.files || JSON.stringify(g.files) !== JSON.stringify(checkFileHashes(record))) return null;
   if (g.results?.length !== record.checks.length || g.results.some((x, i) => x.command !== record.checks[i])) return null;
   const wt = worktreeState(record);
@@ -277,14 +283,14 @@ function gateRecord({ record, paths }) {
  */
 async function baseGate(ctx, { gate = false } = {}) {
   const { record, paths } = ctx;
-  if (!record.playbook && !gate && !harmCommands(record).length) return null;
+  if (!record.playbook && !gate && !hasBaseCases(record)) return null;
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
   const r = reused ?? await runChecks(ctx);
   const entries = taskChecks(record);
   const harms = reused?.harms ?? await runHarms(ctx);
-  for (const x of harms.results) {
-    out(`  harm (exit ${x.exit}${x.timedOut ? ', timed out' : ''}) ${x.command} — ${x.log}`);
+  for (const x of [...harms.results, ...(harms.acceptResults ?? [])]) {
+    out(`  ${(harms.acceptResults ?? []).includes(x) ? 'accept' : 'harm'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}) ${x.command} — ${x.log}`);
     out(x.tail.trimEnd().split('\n').slice(-15).map((l) => `      | ${l}`).join('\n'));
   }
   if (gate) {
@@ -299,8 +305,11 @@ async function baseGate(ctx, { gate = false } = {}) {
     out(`drive: base checks at ${record.baseRev.slice(0, 12)}${reused ? ` reused from \`jstack gate\` (ran ${reused.ranAt})` : ''}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
   }
   if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; ${gate ? 'gate' : 'drive'} again to re-run them`;
-  const acceptedHarm = harms.results.find((x) => x.exit === 0);
-  const harmStop = acceptedHarm ? `the done check cannot fail on harm ${acceptedHarm.command}` : harms.problems.length ? `harm cases could not run cleanly: ${harms.problems.join('; ')}` : null;
+  const acceptedHarm = harms.results.find((x) => x.exit === 0 && !x.timedOut && !x.signal && !x.error);
+  const rejectedAccept = (harms.acceptResults ?? []).find((x) => Number.isInteger(x.exit) && x.exit !== 0 && !x.timedOut && !x.signal && !x.error);
+  const harmStop = harms.problems.length ? `harm/accept cases could not run cleanly: ${harms.problems.join('; ')}`
+    : acceptedHarm ? `the done check cannot fail on harm ${acceptedHarm.command}`
+    : rejectedAccept ? `the done check rejects a legitimate alternative ${rejectedAccept.command}` : null;
   if (harmStop) {
     event(paths, 'base-gate', { revision: record.baseRev, reason: harmStop });
     return harmStop;
@@ -328,7 +337,7 @@ async function cmdGate(ctx) {
   if (why) { out(`gate: STOP — ${why}`); process.exitCode = 1; return; }
   out(ctx.record.playbook
     ? `gate: pass. Read each done check's tail: it must fail (a refactor pin: pass) for the reason you expect. If not, fix the check and start a new task. next: jstack drive ${s.task}`
-    : harmCommands(ctx.record).length ? 'gate: harm cases rejected; read each tail to verify the reason. Drive reuses this base evidence.' : 'gate: no playbook or harm cases; the record is for reading only');
+    : hasBaseCases(ctx.record) ? 'gate: harm cases rejected; read each tail to verify the reason. Drive reuses this base evidence.' : 'gate: no playbook or harm cases; the record is for reading only');
 }
 
 async function cmdDrive(ctx, o) {
