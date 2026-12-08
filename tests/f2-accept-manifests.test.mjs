@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, exis
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const { fixture } = await import(pathToFileURL(path.join(process.cwd(), 'tests', 'helpers.mjs')).href);
 const T = { timeout: 180000 };
@@ -178,6 +179,35 @@ test('g8. accept manifest: one accept case, its listed files pinned and judged; 
   const sg = strict.nana('gate', 't1');
   assert.equal(sg.code, 1, sg.all);
   assert.match(sg.all, /rejects a legitimate alternative/i, sg.all);
+});
+
+// Origin: F-2, run 002-review MUST 1: legacy plain inputs were reinterpreted as manifests.
+test('legacy check-change preserves a stored plain input with an invalid files marker', T, () => {
+  const j = judgeDir();
+  const f = start(j, ['--harm', `${done(j.judge)} ${j.bad}`]);
+  const taskFile = path.join(f.taskDir, 'task.json');
+  const record = JSON.parse(readFileSync(taskFile, 'utf8'));
+  const digest = () => createHash('sha256').update(readFileSync(j.bad)).digest('hex');
+  // Model a pre-F-2 capture: only the input itself was recorded, regardless of its content.
+  writeFileSync(j.bad, JSON.stringify({ files: 7, halo: 0 }));
+  const input = record.harmInputs.find((input) => input.path === j.bad);
+  assert.ok(!Object.hasOwn(input, 'files'));
+  input.sha256 = digest();
+  record.pins.find((pin) => pin.path === j.bad).sha256 = input.sha256;
+  writeFileSync(taskFile, JSON.stringify(record));
+  const beforePins = record.pins.map(({ path, source }) => ({ path, source }));
+  const before = input.sha256;
+  writeFileSync(j.bad, JSON.stringify({ files: 7, halo: 0, note: 'retouched' }));
+
+  const change = f.nana('check-change', 't1', '--reason', 'owner: update legacy plain evidence');
+  assert.equal(change.code, 0, change.all);
+  const updated = JSON.parse(readFileSync(taskFile, 'utf8'));
+  assert.deepEqual(updated.pins.map(({ path, source }) => ({ path, source })), beforePins);
+  const updatedInput = updated.harmInputs.find((input) => input.path === j.bad);
+  assert.ok(!Object.hasOwn(updatedInput, 'files'));
+  assert.equal(updatedInput.sha256, digest());
+  assert.equal(updated.pins.find((pin) => pin.path === j.bad).sha256, digest());
+  assert.ok(lastCheckChange(f).files.some((file) => file.path === j.bad && file.before === before && file.after === digest()));
 });
 
 test('c1. negative control (passes at base): harm cases alone behave as today; a JSON input without "files" pins only itself', T, () => {
