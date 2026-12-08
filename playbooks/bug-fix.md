@@ -13,6 +13,9 @@ Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Ta
 
 5. Before any build, write each harm case from a harm the brief names. Use `--harm "<done command> <known-bad output>"` (repeatable): the same judge on an output the Front made without app code. Expected answers come from the owner, a named public source, a hand count or a tool the change does not use, never the builder, the code under test or a model the change uses. Examples: the inside of an edge, the wrong normalisation of a bracket, a sensor-clipped frame whose display copy is not clipped, a label that says measured on a heuristic. Run `jstack gate` and read each harm exit and tail: exit 0 stops the task; an unrelated failure is not proof. Pin indirect inputs with `--pin`. If no harm case applies, declare `--no-harm "<why>"` instead; SUMMARY keeps that reason under what is still risky.
 
+   Use a known-bad set plus a legitimate alternative: repeat `--accept "<done command> <good input>"` for alternatives the judge must accept (exit 0). Gate and drive run these after harm cases at base; a rejection stops the task. This does not replace `--harm` or `--no-harm`.
+   An input with a top-level JSON `files` array of paths or object of path values is one manifest case. Paths resolve beside the manifest (or are absolute); every listed file must exist, is pinned and byte-verified in place, and is re-pinned by check-change. Listed files are not copied into the base checkout.
+
 ## Brief template
 
 ```
