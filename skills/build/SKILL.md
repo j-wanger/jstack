@@ -95,6 +95,8 @@ Write the brief outside the repository, in this session's scratchpad.
 
 ## 3. Start and drive
 
+When writing a judge that pulls a render or other file out of a VM through a test log, use `jstack artifact emit|decode` and the reference emitter for the test's language in [docs/artifact-transport.md](/Users/jwang/jstack/docs/artifact-transport.md). Use a unique tag/output per run, capture the raw log, and decode before measuring the file. A decode exit 2 is a transport error, not a judge's fail (1); stop the judge on any nonzero decode exit and retain the timestamped failed log it names.
+
 Before any build, the Front writes each harm case from a harm the brief names: run the same declared done-check judge on a known-bad output the Front made without app code. Declare repeatable `--harm "<done command> <bad output>"`; the literal done command must be followed by a space and an argument. Expected answers come from the owner, a named public source, a hand count, or a tool the change does not use—never the builder, the code under test, or a model the change uses. Examples: the inside of an edge; the wrong normalisation of a bracket; a sensor-clipped frame whose display copy is not clipped; a label that says measured on a heuristic.
 
 Feature and bug-fix tasks require harm cases or `--no-harm "<why>"` (not both); refactors are exempt. Gate and drive run the harm cases at base before building: exit 0 stops the task because the judge cannot fail on that harm. Read every exit and log tail: a missing file or bad argument is not proof of sensitivity. SUMMARY and status show the evidence; a no-harm reason remains under what is still risky. Harm files outside the worktree are pinned like check files; declare indirect inputs with `--pin`.
