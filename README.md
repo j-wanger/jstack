@@ -30,6 +30,49 @@ Flow: build → checks → review → local land. If the base moves under a revi
 
 `SUMMARY.md` is the one place to see the outcome, **What changed** (commits, files, builder summaries), **How it was checked** (declared commands, results, revision, duration, review probes and code-only answers, Lead calls), and **What is still risky** (review notes, set-aside MUSTs, builder omissions/questions, outside-builder commits, budget changes, and missing evidence). Historical reviews are labeled separately; computed-merge review coverage names the actual reviewed revision. Missing records never imply verification. The file is a view of records and git, never an input to acceptance or any runner decision. It lives outside check/review checkouts; a write failure is reported without replacing drive's stop message. Independent review and declared checks are unchanged.
 
+## Running drive in a container
+
+The Lead needs sign-in in the environment of the shell launching drive. It runs
+`claude -p ... --setting-sources ''`, so environment entries in the container's
+`~/.claude/settings.json` are not read. Doctor does not read or copy credential files.
+Drive still fails loudly at the first Lead stop; there is no automatic pre-flight.
+
+Use the actual drive user and its checkout directory for **every** command below
+(replace `runner`, `build-box`, `/workspace/jstack`, and `project/task`). The CLI
+must be installed on that user's PATH. Do not rely on docker exec's default user.
+
+If the launching shell already has the sign-in variables exported, pass them by
+name, never by typing their values on a command line or printing them:
+
+```sh
+docker exec --user runner --workdir /workspace/jstack \
+  -e ANTHROPIC_BASE_URL -e ANTHROPIC_AUTH_TOKEN build-box \
+  jstack doctor lead project/task &&
+docker exec -d --user runner --workdir /workspace/jstack \
+  -e ANTHROPIC_BASE_URL -e ANTHROPIC_AUTH_TOKEN build-box \
+  sh -c 'exec nohup jstack drive project/task >drive.log 2>&1 </dev/null'
+```
+
+Alternatively, the trials used a one-shot signed-in `claude -p` session **inside
+the container**, as that same user, to launch drive detached. From that user's
+signed-in Claude environment (not a bare docker exec with no sign-in):
+
+```sh
+claude -p --allowedTools Bash 'Run jstack doctor lead project/task. If it fails, report the failure and stop. If it passes, run nohup jstack drive project/task >drive.log 2>&1 </dev/null & and report the PID.'
+```
+
+The latter works because drive and its Lead inherit the one-shot session's sign-in
+environment. It is not a way to obtain sign-in from an unsigned-in shell. Never
+inspect settings or copy credential files to work around a failure; report it.
+
+Run `jstack doctor lead <task>` before `jstack drive` in the same environment and
+user. It launches one real Lead, requires a fresh echoed token, and prints the
+binary, model and ANTHROPIC_* / CLAUDE_CODE_* variable **names only**. Without a
+task it uses the default Lead model and a temporary cwd. Default timeout is 180
+seconds (`--timeout-secs N`); failure exits 1 with sanitized last lines and no
+retry. It writes no task records. Keep drive detached with output in `drive.log`;
+read that file for the eventual stop reason.
+
 ## Level A: always the owner's
 
 Changing the goal or done check; raising or loosening a limit, gate or permission; pushing to a shared remote; deploying or activating; writing, overwriting or deleting outside the worktree; spending money, creating accounts, or using stored credentials; messaging anyone outside the run; anything else that cannot be undone. Local land is not level A.

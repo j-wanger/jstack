@@ -12,7 +12,7 @@ import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { deriveStatus, formatStatus, reviewEvidenceProblems } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
-import { DEFAULT_LEAD, answer, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
+import { DEFAULT_LEAD, answer, doctorLead, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
 import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
@@ -58,6 +58,8 @@ const USAGE = `usage: jstack <command> [options]
                               decides; lands the accepted tip locally unless --no-land
                               exit 0: integrated, or accepted with --no-land; exit 1: any other end
                               (including timeout); read the stdout stop line for what to do
+  doctor lead [<task>] [--timeout-secs N]
+                              explicitly test Lead sign-in (default 180 seconds); writes no task records
   answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
   claim <task> --outcome O<n> --cite <path> "<claim>"
                               record an outcome claim citing a file inside this task's records
@@ -570,6 +572,17 @@ async function main() {
       const ctx = ctxOf(o._[0]);
       try { return await cmdDrive(ctx, o); }
       finally { publishSummary(ctx); }
+    }
+    case 'doctor': {
+      const [sub, ...rest] = argv;
+      const o = parse(rest, { 'timeout-secs': 'str' });
+      if (sub !== 'lead' || o._.length > 1) throw new Error('usage: jstack doctor lead [<task>] [--timeout-secs N]');
+      const timeoutSecs = int(o['timeout-secs'], 'timeout-secs', 180);
+      if (timeoutSecs > 2147483) throw new Error('--timeout-secs must be at most 2147483 seconds');
+      const r = await doctorLead(o._.length ? ctxOf(o._[0]) : null, { timeoutSecs });
+      out(r.text);
+      process.exitCode = r.ok ? 0 : 1;
+      return;
     }
     case 'answer': {
       const o = parse(argv, {});
