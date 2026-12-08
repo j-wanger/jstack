@@ -110,7 +110,7 @@ The plugin runs from a cached copy of the skills. After `/reflect` or `/correct`
 - The Front, builder and reviewer hold shells; the level-A list binds them only in prose.
 - Fresh Leads may decide inconsistently; the decision log (`decisions.jsonl`) shows it. Live Leads ran in run 6b and batch 2.
 - Deliberate tampering is out of scope. A review counts if its checkout's HEAD is the reviewed commit and git sees no tracked change; focused's content hashing, index-flag, replace-object and grafts defences were removed (2026-12-01).
-- Everything in nana-pi-focused's own limits below still applies: advisory isolation, evidence integrity is checked but not cryptographic, one runtime per role, no CI/push, and no parallel lanes inside one task (one builder per task). Separate tasks may run at once, at most one unintegrated task per repository (see `/build`).
+- Everything in nana-pi-focused's own limits below still applies: advisory isolation, evidence integrity is checked but not cryptographic, one runtime per role, no CI/push, and no parallel lanes inside one task (one builder per task). Several unintegrated tasks may share a repository, each in its own worktree (see `/build`). Start every plan-table task with `--plan <plan.md> --row <id>`: start gates depends-on rows on landed tips present on the new task's base and refuses a second unintegrated task for the same plan and row. A stopped task still holds its row; drive it again rather than starting a replacement. Without `--row`, these gates do not apply. A `jstack/*` branch cannot be a base. Tasks sharing a base land in turn; if land stops because the base moved, drive the task again.
 
 ### Check reuse and suite speed
 

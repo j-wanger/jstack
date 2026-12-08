@@ -66,7 +66,8 @@ for (const [name, mutate, kind, which] of MUTANTS) {
 const BRIEF = (extra) => `# Editing\n\n## Purpose\nEdit photos.\n\n## Acceptance\n- feature.txt exists and has no BUG.\n${extra}`;
 test('start refuses a brief that drops an outcome its plan row serves, and accepts one that carries it verbatim', T, () => {
   const plan = path.join(mkdtempSync(path.join(tmpdir(), 'a1p-')), 'plan.md');
-  writeFileSync(plan, COMPLETE);
+  // This case isolates outcome carrying, not dependency readiness (covered by G-1a).
+  writeFileSync(plan, COMPLETE.replace('| edit test | P1 |', '| edit test | none |'));
   assert.throws(() => fixture(['build-ok'], { extra: ['--plan', plan, '--row', 'P2'], brief: BRIEF('') }), /O2/, 'a brief without O2 started');
   const ok = fixture(['build-ok'], { extra: ['--plan', plan, '--row', 'P2'], brief: BRIEF('\n## Outcomes\n- O2: "Save my edits and let me reopen them later." Journey: launch; open a photo; edit; save; quit; relaunch; reopen.\n') });
   assert.equal(ok.start.code, 0, ok.start.all);

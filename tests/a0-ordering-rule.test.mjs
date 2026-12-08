@@ -17,8 +17,8 @@ test('section 3 says an open order or preference question never holds back an ap
   assert.ok(sentences(s3).some((x) => /answer/i.test(x) && /(not yet started|unstarted|not started)/i.test(x)), 'section 3 does not say the answer reorders only tasks not yet started');
 });
 
-test('must preserve: one unintegrated task per repository still holds', () => {
-  assert.match(section(3), /at most one unintegrated task per repository/);
+test('must preserve: start refuses until depends-on tasks have integrated', () => {
+  assert.match(section(3), /depends-on tasks have integrated[^.]*refuses|refuses[^.]*depends-on/);
 });
 
 test('must preserve: no sentence makes waiting for an answer a precondition for starting an eligible approved task', () => {
