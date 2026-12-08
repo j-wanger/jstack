@@ -3,7 +3,7 @@
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
@@ -18,7 +18,7 @@ import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
 import { recordClaim } from '../lib/claims.mjs';
 import { runAgent } from '../lib/agent.mjs';
-import { DEFAULT_READER, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
+import { DEFAULT_READER, planRows, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
 
 import { checkPlan, rowOutcomes } from '../lib/plan.mjs';
 import { ArtifactTransportError, decodeArtifact, emitArtifact } from '../lib/artifact.mjs';
@@ -160,16 +160,20 @@ async function cmdStart(argv) {
   const project = path.basename(mainCheckout);
   const base = o.base ?? git(top, ['branch', '--show-current']);
   if (!base) throw new Error('repository is on a detached HEAD; pass --base <branch>');
+  if (base.startsWith('jstack/')) throw new Error(`${base} is another task's branch; depend on that task and wait for it to land, or pass --base <real branch>`);
   const baseRev = git(top, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`]);
   await validateHarmStart({ repo: mainCheckout, worktree: top, baseRev, checks, doneChecks: declaredDone, harmCases, acceptCases, budget: { checkSecs: int(o['check-secs'], 'check-secs', 1800) } });
   if (o.plan !== undefined && o.row === undefined) throw new Error('--plan needs --row <id>');
   const briefText = readFileSync(path.resolve(o.brief), 'utf8');
   let servedOutcomes;
   let outcomePlan;
+  let dependsOn;
   if (o.row !== undefined) {
     outcomePlan = o.plan ? path.resolve(o.plan) : o.trace ? path.resolve(o.trace, 'plan.md') : null;
     if (!outcomePlan) throw new Error('--row needs --plan <plan.md> or --trace <dir>');
     servedOutcomes = rowOutcomes(outcomePlan, o.row, briefText);
+    const dependencies = planRows(readFileSync(outcomePlan, 'utf8')).find((r) => r.id === o.row).dependsOn;
+    dependsOn = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, row: o.row, dependencies, base });
   }
   const title = briefText.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '') ?? 'task';
   const id = o.id ?? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task'}-${now().slice(0, 10)}`;
@@ -224,7 +228,7 @@ async function cmdStart(argv) {
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
-    ...(servedOutcomes ? { plan: outcomePlan, row: o.row, outcomes: servedOutcomes } : {}),
+    ...(servedOutcomes ? { plan: outcomePlan, row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
     budget: {
       maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
       sessionMaxBytes: int(o['session-max-bytes'], 'session-max-bytes', 10485760),
