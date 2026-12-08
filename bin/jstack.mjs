@@ -228,7 +228,7 @@ async function cmdStart(argv) {
     builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
-    ...(servedOutcomes ? { plan: outcomePlan, row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
+    ...(servedOutcomes ? { plan: outcomePlan, planRealpath: realpathSync(outcomePlan), row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
     budget: {
       maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
       sessionMaxBytes: int(o['session-max-bytes'], 'session-max-bytes', 10485760),
