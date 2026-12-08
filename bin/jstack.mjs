@@ -391,6 +391,12 @@ async function cmdDrive(ctx, o) {
     let mergeLocked = false;
     try {
       if (s.state === 'base-moved') {
+        // Importing a sibling must not silently dissolve a parked pre-review call.
+        const standing = standingCall(fresh.paths, s.tip, 'pre-review', s.baseHead);
+        if (standing) {
+          stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
+          return out(standing.body);
+        }
         acquireLock(fresh.paths, { run: 'base-merge', holder: lockHolder() });
         mergeLocked = true;
       }
