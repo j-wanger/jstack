@@ -136,6 +136,8 @@ test('2. start --row refuses a row whose depends-on task has not landed on the n
 test('3. a second unintegrated task for the same plan and row is refused; once one has landed, any landed match satisfies a dependency (not the first or last match)', T, () => {
   const { f, planA, startRow } = rowFixture();
   // Ids are chosen so the landed match t1 sorts between unintegrated ones (t0 < t1 < tz).
+  const built = f.nana('build', 't1', '--wait');
+  assert.equal(built.code, 0, `stage: t1 did not build: ${built.all}`);
   const twin = startRow('t0', planA, 'P1');
   assert.notEqual(twin.code, 0, `a second unintegrated task for plan A row P1 was started beside t1: ${twin.all}`);
   assert.match(twin.all, /\bt1\b/, 'the refusal names the unintegrated task for that row');

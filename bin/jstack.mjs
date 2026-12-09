@@ -7,10 +7,10 @@ import { NAME, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHo
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { suiteEvidence, triageSuite, triageText, blockedText } from '../lib/suite-triage.mjs';
-import { checksEnvHash, checksHash, runChecks } from '../lib/checks.mjs';
+import { checksEnvHash, checksHash, passed, runChecks } from '../lib/checks.mjs';
 import { captureHarmInputs, hasBaseCases, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
-import { deriveStatus, formatStatus, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
+import { baseGateNext, replacementHint, deriveStatus, formatStatus, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor } from '../lib/lead.mjs';
@@ -318,12 +318,12 @@ function gateRecord({ record, paths }) {
  * the worktree is still clean at baseRev and the check list, check environment and outside check
  * files are the same.
  */
-async function baseGate(ctx, { gate = false } = {}) {
+async function baseGate(ctx, { gate = false, fresh = false } = {}) {
   const { record, paths } = ctx;
   if (!record.playbook && !gate && !hasBaseCases(record)) return null;
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
-  const r = reused ?? await runChecks(ctx);
+  const r = reused ?? await runChecks(ctx, { fresh });
   const entries = taskChecks(record);
   const harms = reused?.harms ?? await runHarms(ctx);
   for (const x of [...harms.results, ...(harms.acceptResults ?? [])]) {
@@ -331,7 +331,7 @@ async function baseGate(ctx, { gate = false } = {}) {
     out(x.tail.trimEnd().split('\n').slice(-15).map((l) => `      | ${l}`).join('\n'));
   }
   if (gate) {
-    writeJsonAtomic(gateFile(paths), { checkGeneration: r.checkGeneration, revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, harms, problems: r.problems, results: r.results, ranAt: r.ranAt });
+    writeJsonAtomic(gateFile(paths), { recordFile: r.recordFile, checkGeneration: r.checkGeneration, revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, harms, problems: r.problems, results: r.results, ranAt: r.ranAt });
     out(`gate: base checks at ${r.revision.slice(0, 12)}`);
     for (const [i, x] of r.results.entries()) {
       out(`  ${entries[i].role} ${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
@@ -341,7 +341,11 @@ async function baseGate(ctx, { gate = false } = {}) {
   } else {
     out(`drive: base checks at ${record.baseRev.slice(0, 12)}${reused ? ` reused from \`jstack gate\` (ran ${reused.ranAt})` : ''}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
   }
-  if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; ${gate ? 'gate' : 'drive'} again to re-run them`;
+  if (r.problems.length) {
+    const reason = `base checks could not run cleanly: ${r.problems.join('; ')}`;
+    event(paths, 'base-gate', { revision: record.baseRev, reason });
+    return reason;
+  }
   const acceptedHarm = harms.results.find((x) => x.exit === 0 && !x.timedOut && !x.signal && !x.error);
   const rejectedAccept = (harms.acceptResults ?? []).find((x) => Number.isInteger(x.exit) && x.exit !== 0 && !x.timedOut && !x.signal && !x.error);
   const harmStop = harms.problems.length ? `harm/accept cases could not run cleanly: ${harms.problems.join('; ')}`
@@ -370,11 +374,21 @@ async function baseGate(ctx, { gate = false } = {}) {
 async function cmdGate(ctx) {
   refuseSuperseded(ctx);
   const s = deriveStatus(ctx);
-  if (s.state !== 'ready-to-build') throw new Error(`gate runs at the base before the first build; ${s.task} is ${s.state}`);
-  const why = await baseGate(ctx, { gate: true });
-  if (why) { out(`gate: STOP — ${why}`); process.exitCode = 1; return; }
+  if (!['ready-to-build', 'base-gate'].includes(s.state)) throw new Error(`gate runs at the base before the first build; ${s.task} is ${s.state}`);
+  const fresh = s.state === 'base-gate' || readJsonl(ctx.paths.events).some(e => e.kind === 'base-gate-cleared' && e.revision === ctx.record.baseRev);
+  const why = await baseGate(ctx, { gate: true, fresh });
+  refuseSuperseded(ctx);
+  if (why) { out(`gate: STOP — ${why}. ${baseGateNext(ctx.record, why)}`); process.exitCode = 1; return; }
+  if (fresh) {
+    const { record, paths } = ctx;
+    const green = readCurrentCheck(paths, gateFile(paths));
+    const suite = new Set(taskChecks(record).filter(x => x.role === 'suite').map(x => x.command));
+    const cleared = readdirSync(paths.checks).filter(f => f.startsWith(`${record.baseRev}.`) && f.endsWith('.record.json') && !f.includes('.triage.'))
+      .map(f => path.join(paths.checks, f)).filter(file => readCurrentCheck(paths, file)?.results.some(r => suite.has(r.command) && !passed(r)));
+    event(paths, 'base-gate-cleared', { revision: record.baseRev, checkGeneration: green.checkGeneration, record: green.recordFile, cleared });
+  }
   out(ctx.record.playbook
-    ? `gate: pass. Read each done check's tail: it must fail (a refactor pin: pass) for the reason you expect. If not, fix the check and start a new task. next: jstack drive ${s.task}`
+    ? `gate: pass. Read each done check's tail: it must fail (a refactor pin: pass) for the reason you expect. If not, ${ctx.record.row ? replacementHint(ctx.record).replace('brief or the check', 'check') : 'fix the check and start a new task'}. next: jstack drive ${s.task}`
     : hasBaseCases(ctx.record) ? 'gate: harm cases rejected; read each tail to verify the reason. Drive reuses this base evidence.' : 'gate: no playbook or harm cases; the record is for reading only');
 }
 
