@@ -18,16 +18,17 @@ const TOKEN = /JSTACK-DOCTOR-[A-Za-z0-9]{8,}/;
 const SECRET = 'sk-f3-secret-value-0123456789';
 const URL_VALUE = 'http://127.0.0.1:9/f3-gateway';
 
-// Fake `claude`. F3_MODE: echo (answers with the token found in its arguments), login (a warning, then an
+// Fake `claude`. F3_MODE: echo (answers with the token found in stdin), login (a warning, then an
 // ANSI "Not logged in" on stdout, exit 1), vague (exit 0 without the token), hang (sleeps). Every call
 // appends {args, env subset, pid} to $F3_STATE/calls.jsonl.
 const FAKE = `#!/usr/bin/env node
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 const args = process.argv.slice(2);
+const prompt = readFileSync(0, 'utf8');
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ANTHROPIC_|CLAUDE_CODE_|JSTACK_ROLE$|GIT_SSH_COMMAND$)/.test(k)));
-appendFileSync(process.env.F3_STATE + '/calls.jsonl', JSON.stringify({ args, env, pid: process.pid, cwd: process.cwd() }) + '\\n');
+appendFileSync(process.env.F3_STATE + '/calls.jsonl', JSON.stringify({ args, prompt, env, pid: process.pid, cwd: process.cwd() }) + '\\n');
 const mode = process.env.F3_MODE;
-if (mode === 'echo') { const m = /JSTACK-DOCTOR-[A-Za-z0-9]{8,}/.exec(args.join(' ')); console.log(m ? 'Here it is: ' + m[0] : 'no token in the prompt'); }
+if (mode === 'echo') { const m = /JSTACK-DOCTOR-[A-Za-z0-9]{8,}/.exec(prompt); console.log(m ? 'Here it is: ' + m[0] : 'no token in the prompt'); }
 if (mode === 'login') { process.stdout.write('warning: something harmless\\n\\u001b[31mNot logged in · Please run /login\\u001b[0m\\n'); process.exit(1); }
 if (mode === 'vague') console.log('Looks fine to me.');
 if (mode === 'hang') await new Promise((r) => setTimeout(r, 10 ** 8));
@@ -54,7 +55,8 @@ test('d1. a signed-in Lead: doctor passes, launching the Lead exactly as drive d
   const calls = fake.calls();
   assert.equal(calls.length, 2, 'doctor made exactly one Lead call');
   const [l, d] = [lead[0], calls[1]];
-  assert.match(d.args.join(' '), TOKEN, 'the prompt carries a token');
+  assert.match(d.prompt, TOKEN, 'stdin carries a token');
+  assert.doesNotMatch(d.args.join(' '), TOKEN, 'argv carries no token');
   for (const name of ['--setting-sources', '--model']) assert.equal(flag(d.args, name), flag(l.args, name), `${name} as drive's Lead uses it`);
   assert.equal(flag(d.args, '--setting-sources'), '', "--setting-sources ''");
   assert.equal(flag(d.args, '--model'), 'sonnet', "the task's Lead model");

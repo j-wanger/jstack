@@ -13,7 +13,8 @@ function probe(run) {
   const dir = mkdtempSync(path.join(tmpdir(), 'doctor-redaction-'));
   const fake = path.join(dir, 'cli-1.mjs');
   writeFileSync(fake, `#!/usr/bin/env node
-if (process.env.PROBE === 'echo') console.log(process.argv.join(' ').match(/JSTACK-DOCTOR-[a-z0-9]+/)[0]);
+import { readFileSync } from 'node:fs';
+if (process.env.PROBE === 'echo') console.log(readFileSync(0, 'utf8').match(/JSTACK-DOCTOR-[a-z0-9]+/)[0]);
 else {
   const secret = process.env.ANTHROPIC_AUTH_TOKEN;
   console.log('Not logged in · Please run /login');

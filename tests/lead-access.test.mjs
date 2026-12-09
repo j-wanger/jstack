@@ -22,9 +22,9 @@ test('the Lead gets read access to done-check files outside the worktree, and th
   const [call] = f.leadCalls();
   const dirs = call.args.flatMap((a, i) => (call.args[i - 1] === '--add-dir' ? [a] : []));
   assert.deepEqual(dirs, [doneDir], 'one directory per outside done-check file; none for suite checks or worktree files');
-  assert.match(call.args[1], /oracle: counts feature lines in feature\.txt/, 'the file text is in the prompt as a fallback');
-  assert.ok(call.args[1].includes(path.join(doneDir, 'check_feature.sh')));
-  assert.doesNotMatch(call.args[1], /suite marker/);
+  assert.match(call.prompt, /oracle: counts feature lines in feature\.txt/, 'the file text is in the prompt as a fallback');
+  assert.ok(call.prompt.includes(path.join(doneDir, 'check_feature.sh')));
+  assert.doesNotMatch(call.prompt, /suite marker/);
   assert.equal(call.cwd, f.worktree);
 });
 
@@ -47,8 +47,8 @@ test('a path inside an option or a pytest node id counts; an absolute path insid
   const [call] = f.leadCalls();
   const dirs = call.args.flatMap((a, i) => (call.args[i - 1] === '--add-dir' ? [a] : []));
   assert.deepEqual(dirs, [nodeDir, optDir], 'no --add-dir for the worktree file');
-  assert.match(call.args[1], /node-id oracle/);
-  assert.match(call.args[1], /option form/);
+  assert.match(call.prompt, /node-id oracle/);
+  assert.match(call.prompt, /option form/);
 });
 
 test('a feature Lead sees the Check changes rule word for word, without the Front steps', T, () => {
@@ -56,9 +56,9 @@ test('a feature Lead sees the Check changes rule word for word, without the Fron
   f.nana('drive', 't1');
   const [call] = f.leadCalls();
   const rule = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## )/m)[0].trim();
-  assert.ok(call.args[1].includes(rule), 'the whole section reaches the Lead verbatim');
-  assert.match(call.args[1], /> Count against the source of record, never through the join or mapping the change itself uses\./);
-  assert.doesNotMatch(call.args[1], /## Front steps/);
+  assert.ok(call.prompt.includes(rule), 'the whole section reaches the Lead verbatim');
+  assert.match(call.prompt, /> Count against the source of record, never through the join or mapping the change itself uses\./);
+  assert.doesNotMatch(call.prompt, /## Front steps/);
 });
 
 test('a bug-fix Lead sees its Check changes rule word for word', T, () => {
@@ -66,7 +66,7 @@ test('a bug-fix Lead sees its Check changes rule word for word', T, () => {
   f.nana('drive', 't1');
   const [call] = f.leadCalls();
   const rule = readFileSync(new URL('../playbooks/bug-fix.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## )/m)[0].trim();
-  assert.ok(call.args[1].includes(rule), 'the whole section reaches the Lead verbatim');
+  assert.ok(call.prompt.includes(rule), 'the whole section reaches the Lead verbatim');
 });
 
 test('the builder and the reviewer see the oracle line a check change must keep', T, () => {

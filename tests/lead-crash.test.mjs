@@ -16,11 +16,11 @@ const NOT_LOGGED_IN = 'Not logged in · Please run /login';
 // A fake `claude` that fails like the real one in a headless container that is not logged in.
 // D2_LEAD: stdout (default; message on stdout, exit 1), stderr (message on stderr only, exit 1), hang.
 const BROKEN = `#!/usr/bin/env node
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 const mode = process.env.D2_LEAD || 'stdout';
-const a = process.argv.slice(2);
-appendFileSync(path.join(process.env.FAKE_PI_STATE, 'd2-lead-calls.jsonl'), JSON.stringify({ mode, stop: (/^Stop: (\\S+)/m.exec(a[1] ?? '') ?? [])[1] ?? null }) + '\\n');
+const prompt = readFileSync(0, 'utf8');
+appendFileSync(path.join(process.env.FAKE_PI_STATE, 'd2-lead-calls.jsonl'), JSON.stringify({ mode, stop: (/^Stop: (\\S+)/m.exec(prompt) ?? [])[1] ?? null }) + '\\n');
 const MSG = ${JSON.stringify(NOT_LOGGED_IN)};
 if (mode === 'hang') await new Promise((r) => setTimeout(r, 1e9));
 if (mode === 'stderr') process.stderr.write('\\n' + MSG + '\\n'); else process.stdout.write('\\n' + MSG + '\\n');
@@ -99,7 +99,7 @@ test('4. recovery: after the Lead is fixed, drive makes a fresh pre-review call 
   assert.equal(d.code, 0, d.all);
   const lead = f.leadCalls();
   assert.equal(lead.length, 1, `a fresh pre-review Lead ran after the fix:\n${d.all}`);
-  assert.match(lead[0].args[1], /Stop: pre-review/);
+  assert.match(lead[0].prompt, /Stop: pre-review/);
   const first = reviews(f)[0];
   assert.ok(first, d.all);
   assert.match(readFileSync(path.join(f.taskDir, 'runs', first, 'review-prompt.md'), 'utf8'), /Questions from the Lead[\s\S]*Q1:/, 'the first review got the pre-review questions');

@@ -30,7 +30,7 @@ test('builder PARTIAL or no verdict: drive runs a read-only Lead; a PARK stops t
     assert.equal(f.nana('answer', 't1', 'no deletes outside the worktree').code, 0);
     f.nana('drive', 't1');
     assert.equal(f.leadCalls().length, 2, 'after an answer the next Lead runs');
-    assert.match(f.leadCalls()[1].args[1], /OWNER .*no deletes outside the worktree/);
+    assert.match(f.leadCalls()[1].prompt, /OWNER .*no deletes outside the worktree/);
     assert.notEqual(f.g('rev-parse', 'main'), s.tip);
   }
 });

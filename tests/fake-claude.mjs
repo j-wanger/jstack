@@ -5,13 +5,14 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import * as path from 'node:path';
 
 const args = process.argv.slice(2);
+const prompt = readFileSync(0, 'utf8');
 const state = process.env.FAKE_PI_STATE;
 const counterFile = path.join(state, 'lead-counter');
 const n = existsSync(counterFile) ? Number(readFileSync(counterFile, 'utf8')) : 0;
 writeFileSync(counterFile, String(n + 1));
 const modes = (process.env.FAKE_LEAD_MODES || 'park').split(',');
 const mode = modes[n] ?? modes.at(-1);
-appendFileSync(path.join(state, 'lead-calls.jsonl'), `${JSON.stringify({ n, mode, cwd: process.cwd(), args, role: process.env.JSTACK_ROLE })}\n`);
+appendFileSync(path.join(state, 'lead-calls.jsonl'), `${JSON.stringify({ n, mode, cwd: process.cwd(), args, prompt, role: process.env.JSTACK_ROLE })}\n`);
 
 const out = {
   build: 'FIX: remove BUG from feature.txt (feature.txt:1).\nSTRIKE: the suggested regression suite has no origin under the machinery rule.\nBasis: brief acceptance; machinery rule.\nDECISION: BUILD',

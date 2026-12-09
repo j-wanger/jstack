@@ -16,7 +16,7 @@ test('pre-review: with a Threat model, a fresh Lead reads the diff and its quest
   assert.equal(d.code, 0, d.all);
   const lead = f.leadCalls();
   assert.equal(lead.length, 1, d.all);
-  assert.match(lead[0].args[1], /pre-review/);
+  assert.match(lead[0].prompt, /pre-review/);
   const prompt = readFileSync(path.join(f.taskDir, 'runs', '002-review', 'review-prompt.md'), 'utf8');
   assert.match(prompt, /Questions from the Lead/);
   assert.match(prompt, /Q1:/);

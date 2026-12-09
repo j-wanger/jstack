@@ -70,9 +70,9 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   const calls = f.calls();
   assert.deepEqual(calls.map((c) => c.mode), ['build-bug', 'review-detect', 'build-fix', 'review-detect']);
   assert.equal(f.leadCalls().length, 1);
-  assert.match(f.leadCalls()[0].args[1], /Stop: send-back/);
+  assert.match(f.leadCalls()[0].prompt, /Stop: send-back/);
   // The kept repro survives the test output, names its checkout path, and precedes the capped review text.
-  const stopOut = f.leadCalls()[0].args[1].split('## Stop output')[1];
+  const stopOut = f.leadCalls()[0].prompt.split('## Stop output')[1];
   const kept = path.join(f.taskDir, 'runs', '002-review', 'evidence', 'jstack-repro', 'check.mjs');
   assert.ok(stopOut.includes(`${kept} -> \`jstack-repro/check.mjs\``), stopOut);
   assert.ok(stopOut.indexOf('Reviewer files kept') < stopOut.indexOf('MUST: feature.txt contains BUG'));

@@ -199,8 +199,8 @@ test('a base change that conflicts is a Lead stop; nothing is merged or landed',
   const d = f.nana('drive', 't1');
   assert.match(d.out, /decided PARK|parked/, d.all);
   assert.equal(f.leadCalls().length, 1);
-  assert.match(f.leadCalls()[0].args.join(' '), /conflict/i);
-  assert.match(f.leadCalls()[0].args.join(' '), /feature\.txt/);
+  assert.match(f.leadCalls()[0].prompt, /conflict/i);
+  assert.match(f.leadCalls()[0].prompt, /feature\.txt/);
   assert.equal(f.wg('rev-parse', 'HEAD'), reviewed, 'the task branch is unchanged');
   assert.equal(f.g('rev-parse', 'main'), base, 'nothing landed');
   assert.equal(f.calls().length, 2);

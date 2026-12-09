@@ -19,7 +19,7 @@ for (const source of ['builder', 'seat']) {
     assert.equal(f.nana('note', 't1', '--kind', 'decision', '--source', 'owner 2026-12-06', 'Please reconsider').code, 0);
     f.nana('drive', 't1');
     assert.equal(f.leadCalls().length, 2, 'owner decision gets a fresh Lead');
-    const prompt = f.leadCalls()[1].args[1];
+    const prompt = f.leadCalls()[1].prompt;
     const line = prompt.split('\n').find((l) => l.includes(text));
     assert.match(line, /"kind":"decision"/);
     assert.ok(line.includes(`"source":"${source} 2026-12-06"`));

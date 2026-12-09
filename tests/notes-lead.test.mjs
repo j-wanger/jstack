@@ -21,7 +21,7 @@ test('decision and observation notes reach every Lead prompt once, with kind and
   const calls = f.leadCalls();
   assert.ok(calls.length >= 2, `expected at least 2 Lead stops (a repeat stop), got ${calls.length}`);
   for (const [i, c] of calls.entries()) {
-    const p = c.args[1];
+    const p = c.prompt;
     assert.equal(count(p, DEC), 1, `Lead ${i + 1}: the decision note appears exactly once`);
     assert.equal(count(p, OBS), 1, `Lead ${i + 1}: the observation note appears exactly once`);
     const decLine = p.split('\n').find((l) => l.includes(DEC));
@@ -53,5 +53,5 @@ test('a decision note recorded after a standing PARK reaches a fresh Lead instea
   f.nana('drive', 't1');
   const calls = f.leadCalls();
   assert.equal(calls.length, 2, 'the note gets a fresh Lead at the same stop');
-  assert.equal(count(calls[1].args[1], DEC), 1, 'that Lead sees the note once');
+  assert.equal(count(calls[1].prompt, DEC), 1, 'that Lead sees the note once');
 });
