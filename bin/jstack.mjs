@@ -6,14 +6,13 @@ import * as path from 'node:path';
 import { NAME, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
-import { suiteEvidence, triageSuite, triageText, blockedText } from '../lib/suite-triage.mjs';
-import { checksEnvHash, checksHash, passed, runChecks } from '../lib/checks.mjs';
+import { checksEnvHash, checksHash, passed, redSuite, runChecks } from '../lib/checks.mjs';
 import { captureHarmInputs, hasBaseCases, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
-import { DEFAULT_LEAD, answer, doctorLead, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteOwnerAnswers, suiteHoldText } from '../lib/lead.mjs';
+import { DEFAULT_LEAD, answer, doctorLead, heldSuite, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteHoldText } from '../lib/lead.mjs';
 import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
@@ -404,19 +403,7 @@ async function cmdDrive(ctx, o) {
   const evidenceAt = (c, tip) => JSON.stringify([tip,
     listRuns(c.paths).filter((r) => r.name.endsWith('review') && r.end?.outcome === 'completed' && r.end.revision === tip).length,
     readCurrentCheck(c.paths, path.join(c.paths.checks, `${tip}.json`))?.ranAt ?? null,
-    readDecisions(c.paths).filter((d) => d.by === 'owner').length,
-    suiteEvidence(c, tip).current?.results.map(r => [r.command, r.verdict]) ?? null]);
-  const taskCommands = (t) => new Set((t?.results ?? []).filter(r => r.verdict === 'task').map(r => r.command));
-  const repeatsSuiteRepair = (c, t) => {
-    const builds = listRuns(c.paths).filter(r => r.name.endsWith('build'));
-    for (const b of builds) if (!b.run) throw new Error(`missing or unreadable build record: ${path.join(b.dir, 'run.json')}`);
-    const repair = builds.findLast(b => b.run.repair?.kind === 'checks' && (!b.run.leadStop || b.run.leadStop === 'suite-red'));
-    if (!repair || repair.run.startTip === t.revision) return false;
-    const prior = readCurrentCheck(c.paths, path.join(c.paths.checks, `${repair.run.startTip}.triage.json`));
-    if (prior?.checksHash !== checksHash(c.record.checks)) return false;
-    const commands = taskCommands(prior);
-    return [...taskCommands(t)].some(command => commands.has(command));
-  };
+    readDecisions(c.paths).filter((d) => d.by === 'owner').length]);
   let lastRepair = null; // { mark, run } for the last repair build this drive started
   const repair = (c, s, opts) => {
     const mark = evidenceAt(c, s.tip);
@@ -431,26 +418,7 @@ async function cmdDrive(ctx, o) {
     return !(e?.outcome === 'completed' && e.reportVerdict === 'DONE');
   };
   const NO_PROGRESS = 'the last repair made no new commit, review, check result or owner decision, and did not report DONE; diagnose or replan';
-  // All triage entry points share the base-move, block and repeat rules.
-  // Otherwise the main path keeps its checksOnly / SEND-BACK Lead handling;
-  // a stopped-build REVIEW authorises a checks repair carrying the triage text.
-  const resolveTriage = (c, s, t, main = false) => {
-    if (t && git(c.record.repo, ['rev-parse', `refs/heads/${c.record.base}`]) !== t.baseHead) return { again: true };
-    const e = suiteEvidence(c, s.tip);
-    if (e.blocks.length) return { failure: `suite-blocked: ${blockedText(e, c.record)}` };
-    const text = triageText(t, c.record);
-    out(text);
-    if (repeatsSuiteRepair(c, t)) return { stop: { kind: 'suite-red', run: s.tip, output: text } };
-    if (main) {
-      if (s.next.startsWith('repair budget')) return { failure: `repair budget exhausted\n${text}` };
-      return {}; // Preserve the main caller's ordinary repair or Lead stop.
-    }
-    if (repairStalled(c, s)) return { failure: NO_PROGRESS };
-    const why = repair(c, s, { lead: text });
-    return why ? { failure: why } : { again: true };
-  };
   let commitNudged = false;
-  let landRaces = 0;
   const failed = (message) => { process.exitCode = 1; return out(message); };
   const stopped = (why) => failed(`drive: stopped — ${why}`);
   // Reviews this drive launched. One that never started (its checkout or launch failed) is not
@@ -468,24 +436,9 @@ async function cmdDrive(ctx, o) {
     out(`drive: ${s.state} — ${s.state === 'changes-requested' && s.next.startsWith('repair budget') ? 'diagnosing failed checks before budget stop' : s.next}`);
     let mergeLocked = false;
     try {
-      const heldSuite = standingCall(fresh.paths, s.tip, 'suite-red', s.baseHead);
-      if (heldSuite && !s.activeRun) {
-        stopped(suiteHoldText(heldSuite, s.task));
-        return out(heldSuite.body);
-      }
-      const lastLead = readDecisions(fresh.paths).filter(d => d.by === 'lead').at(-1);
-      let answeredSuite = null;
-      if (lastLead?.tip === s.tip && lastLead.stop === 'suite-red' &&
-          (['PARK', 'STOP'].includes(lastLead.decision) || suiteOwnerAnswers(fresh.paths).length > 0) &&
-          s.state === 'base-moved') {
-        const file = path.join(fresh.paths.checks, `${s.tip}.triage.json`);
-        if (!existsSync(file)) throw new Error(`missing suite-red triage record: ${file}`);
-        const triage = readCurrentCheck(fresh.paths, file);
-        // A check-change resets the guard. Existing but stale evidence cannot hold up
-        // the ordinary base import or supply the answered suite-red Lead's text.
-        if (triage?.checksHash === checksHash(fresh.record.checks)) answeredSuite = triage;
-      }
-      if (s.state === 'base-moved' && !answeredSuite) {
+      const held = heldSuite(fresh, s.tip, s.baseHead);
+      if (held && !s.activeRun) { stopped(suiteHoldText(held, s.task)); return out(held.body); }
+      if (s.state === 'base-moved') {
         // Importing a sibling must not silently dissolve a parked pre-review call.
         const standing = standingCall(fresh.paths, s.tip, 'pre-review', s.baseHead);
         if (standing) {
@@ -547,77 +500,45 @@ async function cmdDrive(ctx, o) {
         }
         review(fresh); continue;
       }
-      let suiteStop = answeredSuite ? { kind: 'suite-red', run: s.tip, output: triageText(answeredSuite, fresh.record) } : null;
-      // A stopped-build REVIEW also authorises checking drive's clean merge(s),
-      // but not reviewing a new commit. Derive the carry solely from records.
-      let reviewTip = lastLead?.decision === 'REVIEW' && ['builder-stopped', 'build-failed'].includes(lastLead.stop) ? lastLead.tip : null;
-      const merges = readJsonl(fresh.paths.events).filter(e => e.kind === 'base-merged');
-      for (let next; reviewTip && reviewTip !== s.tip && (next = merges.find(e => e.tip === reviewTip)); ) reviewTip = next.merge;
-      const stoppedBuild = ['unverified', 'failed'].includes(s.state);
-      const carriedReview = stoppedBuild && lastLead?.tip !== s.tip && reviewTip === s.tip;
-      if (carriedReview && !readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`))) {
-        const c = await runChecks(fresh);
-        out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0,12)}`);
-        continue;
-      }
-      const current = stoppedBuild ? suiteEvidence(fresh, s.tip).current : null;
-      const repeated = current && repeatsSuiteRepair(fresh, current);
-      if (['changes-requested', 'suite-blocked', 'triage-inconclusive'].includes(s.state) || repeated || carriedReview) {
-        const e = suiteEvidence(fresh, s.tip);
-        // Historical blocks still hold without launching another trial. A current
-        // triage, if present, must first pass the resolver's base-move rule.
-        const t = e.blocks.length ? e.current : await triageSuite(fresh, s.tip, out);
-        if (t || e.blocks.length) {
-          const outcome = resolveTriage(fresh, s, t, !repeated && !carriedReview);
-          if (outcome.failure) return stopped(outcome.failure);
-          if (outcome.again) continue;
-          suiteStop = outcome.stop;
-        }
-      }
-      const checksOnly = !suiteStop && s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');
+      // A red suite check is never repaired automatically: it is a judgment stop (stopFor).
+      const checksOnly = s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget') && !redSuite(fresh, s.tip);
       if (checksOnly) {
         if (repairStalled(fresh, s)) return stopped(NO_PROGRESS);
         const why = repair(fresh, s);
         if (why) return stopped(why);
         continue;
       }
-      const stop = suiteStop ?? stopFor(fresh, s);
+      const stop = stopFor(fresh, s);
       if (stop) {
         // The conflict computation is locked, but Lead/build runs acquire their own locks.
         if (mergeLocked) { releaseLock(fresh.paths, 'base-merge'); mergeLocked = false; }
         if (repairStalled(fresh, s)) return stopped(NO_PROGRESS);
-        const standing = standingCall(fresh.paths, s.tip, stop.kind, s.baseHead);
+        const standing = stop.kind === 'suite-red' ? heldSuite(fresh, s.tip, s.baseHead) : standingCall(fresh.paths, s.tip, stop.kind, s.baseHead);
         if (standing) {
           stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at ${stop.kind}; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
           return out(standing.body);
         }
         out(`drive: ${stop.kind} at ${s.tip.slice(0, 12)} — running a fresh Lead`);
-        const ownerSnapshot = readDecisions(fresh.paths).filter(d => d.by === 'owner').length;
+        const ownerSnapshot = readDecisions(fresh.paths).filter((d) => d.by === 'owner').length;
         const r = await runLead(fresh, stop, s);
         if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem})${r.reason ? `: ${r.reason}` : ''}; see ${r.dir}`);
         out(`drive: Lead decided ${r.decision} (${r.dir})`);
         if (r.decision === 'BUILD') {
-          if (stop.kind === 'suite-red' && readDecisions(fresh.paths).filter(d => d.by === 'owner').length !== ownerSnapshot) continue;
-          const answers = stop.kind === 'suite-red' ? suiteOwnerAnswers(fresh.paths) : [];
-          const lead = r.body + (answers.length ? `\n\n## Owner's words (data)\n\n${answers.map(d => d.text).join('\n\n')}` : '');
+          // An owner answer recorded while this Lead ran overtakes its BUILD: call a fresh Lead.
+          if (stop.kind === 'suite-red' && readDecisions(fresh.paths).filter((d) => d.by === 'owner').length !== ownerSnapshot) continue;
+          const lead = r.body + (stop.kind === 'suite-red' ? `\n\n## Failing suite checks (data)\n\n${stop.output}` : '');
           const why = repair(fresh, s, { lead, leadStop: stop.kind });
           if (why) return stopped(why);
           continue;
         }
         if (r.decision === 'REVIEW') {
-          if (stop.kind === 'suite-red') return stopped('REVIEW cannot repair a repeated task-caused suite failure; the Lead must BUILD or PARK');
+          if (stop.kind === 'suite-red') return stopped(`REVIEW cannot change a red suite check at ${s.tip.slice(0, 12)}; the Lead must BUILD, PARK or STOP. Drive again for a fresh Lead call`);
           if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
           let c = s.acceptance?.checks ? readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
           if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
-            const t = await triageSuite(fresh, s.tip, out);
-            if (t) {
-              const outcome = resolveTriage(fresh, s, t);
-              if (outcome.failure) return stopped(outcome.failure);
-              // A repeat is re-derived at the top of the next step, including
-              // after a crash, and enters the shared suite-red Lead handling.
-              continue;
-            }
+            // A red suite check is re-derived at the next step as the suite-red Lead stop.
+            if (redSuite(fresh, s.tip)) continue;
             // Failing checks go back to the builder before any review is spent.
             const why = repair(fresh, s, { lead: `The Lead asked for a re-review, but the declared checks fail at ${s.tip}. Fix the change so they pass; do not edit a check to make it pass. Bounded check output (data):\n\n${c.results.filter((x) => x.exit !== 0 || x.timedOut).map((x) => `$ ${x.command}\nexit ${x.exit}\n${x.tail}`).join('\n\n')}${c.problems.length ? `\n\nProblems: ${c.problems.join('; ')}` : ''}` });
             if (why) return stopped(why);
@@ -648,12 +569,7 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'accepted' && land) { const r = integrate(fresh); out(`drive: landed ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
     } catch (error) {
-      if (error.code === 'BASE_MOVED') {
-        event(fresh.paths, 'land-raced', { baseHeadSeen: error.baseHeadSeen, baseHeadNow: error.baseHeadNow });
-        out(`drive: ${fresh.record.base} moved during land to ${error.baseHeadNow}; merging`);
-        if (++landRaces >= 3) return stopped('lost the land race 3 times; drive again');
-        continue;
-      }
+      if (error.code === 'BASE_MOVED') return stopped(`${fresh.record.base} moved during land to ${error.baseHeadNow}; nothing landed; drive again (\`jstack drive ${s.task}\`)`);
       return stopped(error.message);
     } finally {
       if (mergeLocked) releaseLock(fresh.paths, 'base-merge');
@@ -907,7 +823,7 @@ async function main() {
       if (!Object.keys(changes).length) throw new Error('budget needs at least one limit');
       const ctx = ctxOf(o._[0]);
       const before = { ...ctx.record.budget };
-      recordBudgetChange(ctx, { ...before, ...changes }, o.reason);
+      recordBudgetChange(ctx, changes, o.reason);
       return out(`budget: ${Object.entries(changes).map(([key, value]) => `${key} ${before[key] ?? 'default'}→${value}`).join(', ')} (${o.reason}); applies from the next run, not active runs`);
     }
     default: throw new Error(`unknown command ${cmd}\n${USAGE}`);
