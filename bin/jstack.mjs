@@ -322,7 +322,7 @@ async function baseGate(ctx, { gate = false, fresh = false } = {}) {
   if (!record.playbook && !gate && !hasBaseCases(record)) return null;
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
-  const r = reused ?? await runChecks(ctx, { fresh });
+  const r = reused ?? await runChecks(ctx, { fresh, via: gate ? 'gate' : 'drive' });
   const entries = taskChecks(record);
   const harms = reused?.harms ?? await runHarms(ctx);
   for (const x of [...harms.results, ...(harms.acceptResults ?? [])]) {
@@ -497,7 +497,7 @@ async function cmdDrive(ctx, o) {
         build(fresh); continue;
       }
       if (s.state === 'ready-for-review') {
-        if (!s.acceptance?.checks) { const r = await runChecks(fresh); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
+        if (!s.acceptance?.checks) { const r = await runChecks(fresh, { via: 'drive' }); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
         // Pre-review stop: before the first review, a fresh Lead reads the diff and writes questions
         // for the reviewer about the mechanisms the builder chose. Only when the brief has a Threat
         // model to tie them to. A first review reached through a Lead REVIEW at builder-stopped
@@ -564,7 +564,7 @@ async function cmdDrive(ctx, o) {
           if (stop.kind === 'suite-red') return stopped(`REVIEW cannot change a red suite check at ${s.tip.slice(0, 12)}; the Lead must BUILD, PARK or STOP. Drive again for a fresh Lead call`);
           if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
           let c = s.acceptance?.checks ? readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
-          if (!c) { c = await runChecks(fresh); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
+          if (!c) { c = await runChecks(fresh, { via: 'drive' }); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
             // A red suite check is re-derived at the next step as the suite-red Lead stop.
             if (redSuite(fresh, s.tip)) continue;
