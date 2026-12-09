@@ -409,9 +409,17 @@ async function cmdDrive(ctx, o) {
         return out(heldSuite.body);
       }
       const lastLead = readDecisions(fresh.paths).filter(d => d.by === 'lead').at(-1);
-      const answeredSuite = lastLead?.tip === s.tip && lastLead.stop === 'suite-red' &&
-        (['PARK', 'STOP'].includes(lastLead.decision) || suiteOwnerAnswers(fresh.paths).length > 0) &&
-        s.state === 'base-moved';
+      let answeredSuite = null;
+      if (lastLead?.tip === s.tip && lastLead.stop === 'suite-red' &&
+          (['PARK', 'STOP'].includes(lastLead.decision) || suiteOwnerAnswers(fresh.paths).length > 0) &&
+          s.state === 'base-moved') {
+        const file = path.join(fresh.paths.checks, `${s.tip}.triage.json`);
+        if (!existsSync(file)) throw new Error(`missing suite-red triage record: ${file}`);
+        const triage = readCurrentCheck(fresh.paths, file);
+        // A check-change resets the guard. Existing but stale evidence cannot hold up
+        // the ordinary base import or supply the answered suite-red Lead's text.
+        if (triage?.checksHash === checksHash(fresh.record.checks)) answeredSuite = triage;
+      }
       if (s.state === 'base-moved' && !answeredSuite) {
         // Importing a sibling must not silently dissolve a parked pre-review call.
         const standing = standingCall(fresh.paths, s.tip, 'pre-review', s.baseHead);
@@ -474,7 +482,7 @@ async function cmdDrive(ctx, o) {
         }
         review(fresh); continue;
       }
-      let suiteStop = answeredSuite ? { kind: 'suite-red', run: s.tip, output: triageText(readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.triage.json`)), fresh.record) } : null;
+      let suiteStop = answeredSuite ? { kind: 'suite-red', run: s.tip, output: triageText(answeredSuite, fresh.record) } : null;
       if (['changes-requested', 'suite-blocked', 'triage-inconclusive'].includes(s.state)) {
         let e = suiteEvidence(fresh, s.tip);
         if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
