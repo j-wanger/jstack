@@ -543,6 +543,10 @@ async function cmdDrive(ctx, o) {
           stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at ${stop.kind}; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
           return out(standing.body);
         }
+        if (stop.kind === 'suite-red') {
+          const [used, max] = s.budget.builds.split('/').map(Number);
+          if (used >= max) return stopped(`build budget exhausted (${used}/${max}) at a red suite check at ${s.tip.slice(0, 12)}; no Lead call. Raise it deliberately with \`jstack budget ${s.task} --max-builds N --reason "..."\`, or replan`);
+        }
         out(`drive: ${stop.kind} at ${s.tip.slice(0, 12)} — running a fresh Lead`);
         const ownerSnapshot = readDecisions(fresh.paths).filter((d) => d.by === 'owner').length;
         const r = await runLead(fresh, stop, s);
