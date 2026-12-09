@@ -2,7 +2,7 @@
 // applied from the next run and never to an active one. Run from a jstack checkout: node --test <this file>.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -68,12 +68,12 @@ test('a limit changed during an active build does not change that build', T, asy
 });
 
 // Origin: B2-4, review 002 MUST 1: SIGKILL after task.json rename lost the budget event.
-test('an interrupted budget save is recorded exactly once before readers use the limit', T, () => {
+test('an interrupted event-first budget save is never replayed; stale lock stops writers and repeating finishes', T, () => {
   const f = fixture(['build-bug', 'review-sendback']);
   const taskFile = path.join(f.taskDir, 'task.json');
   const eventFile = path.join(f.taskDir, 'events.jsonl');
   const before = json(taskFile).budget;
-  const eventBefore = readFileSync(eventFile, 'utf8');
+  const taskBefore = readFileSync(taskFile, 'utf8');
   const hook = path.join(f.root, 'kill-after-save.mjs');
   writeFileSync(hook, `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -95,34 +95,43 @@ syncBuiltinESMExports();
     env: { ...f.env, KILL_TASK: target }, encoding: 'utf8', timeout: 120000,
   });
   const reason = 'owner: measured edit gaps justify fifteen minutes';
-  const change = killed(taskFile, 'budget', 't1', '--no-progress-secs', '900', '--reason', reason);
+  const change = killed(eventFile, 'budget', 't1', '--no-progress-secs', '900', '--reason', reason);
   assert.equal(change.signal, 'SIGKILL');
-  assert.equal(json(taskFile).budget.noProgressSecs, 900);
-  assert.equal(readFileSync(eventFile, 'utf8'), eventBefore, 'killed between task save and event write');
-
-  // Kill recovery after the event is saved but before it can clear its pending intent.
-  const recovery = killed(eventFile, 'status', 't1', '--json');
-  const recorded = events(f).filter(e => e.kind === 'budget');
-  assert.equal(recorded.length, 1, 'a reader recovers the missing event before exposing the budget');
-  assert.equal(recovery.signal, 'SIGKILL');
+  assert.equal(readFileSync(taskFile, 'utf8'), taskBefore, 'event published before task.json changes');
+  const recorded = events(f).filter((e) => e.kind === 'budget');
+  assert.equal(recorded.length, 1);
   assert.deepEqual(recorded[0].before, before);
-  assert.deepEqual(recorded[0].after, json(taskFile).budget);
+  assert.deepEqual(recorded[0].after, { ...before, noProgressSecs: 900 });
   assert.equal(recorded[0].reason, reason);
-  for (const command of ['status', 'report']) {
-    const r = f.nana(command, 't1', '--json');
-    assert.equal(r.code, 0, r.all);
-    assert.deepEqual(JSON.parse(r.out).budgetEvents, recorded.map(({ kind, ...e }) => e), 'recovery must not duplicate the event');
+  const eventAfter = readFileSync(eventFile, 'utf8');
+  for (const command of ['status', 'report', 'drive', 'build']) {
+    const r = f.nana(command, 't1');
+    assert.notEqual(r.code, 0, r.all);
+    assert.ok(r.all.includes(taskFile), r.all);
+    assert.match(r.all, /jstack budget proj\/t1/);
+    assert.equal(readFileSync(taskFile, 'utf8'), taskBefore);
+    assert.equal(readFileSync(eventFile, 'utf8'), eventAfter, 'readers never replay');
   }
-  assert.equal(f.nana('build', 't1', '--wait').code, 0);
-  assert.equal(json(path.join(f.taskDir, 'runs', '001-build', 'run.json')).noProgressSecs, 900);
-  assert.equal(f.nana('review', 't1', '--wait').code, 0);
-  assert.deepEqual(events(f).filter(e => e.kind === 'budget'), recorded, 'launches do not create extra events');
+  assert.equal(f.calls().length, 0);
+  const lock = path.join(f.taskDir, 'write.lock');
+  for (const args of [['budget', 't1', '--no-progress-secs', '900', '--reason', reason], ['check-change', 't1', '--reason', 'owner words']]) {
+    const r = f.nana(...args);
+    assert.notEqual(r.code, 0, r.all);
+    assert.ok(r.all.includes(lock), r.all);
+    assert.equal(readFileSync(taskFile, 'utf8'), taskBefore);
+    assert.equal(readFileSync(eventFile, 'utf8'), eventAfter);
+  }
+  rmSync(lock);
+  assert.equal(f.nana('budget', 't1', '--no-progress-secs', '900', '--reason', reason).code, 0);
+  assert.equal(f.nana('status', 't1').code, 0);
+  assert.equal(json(taskFile).budget.noProgressSecs, 900);
+  assert.equal(events(f).filter((e) => e.kind === 'budget').at(-1).after.noProgressSecs, 900);
 });
 
 // Origin: B2-4, review 004 MUST 1: replacing the log erased a concurrent build-ended event.
-test('budget recording and recovery preserve a concurrent event append', T, () => {
+test('budget recording preserves a concurrent supervisor event append', T, () => {
   const storeUrl = new URL('../lib/store.mjs', import.meta.url).href;
-  for (const recover of [false, true]) {
+  {
     const f = fixture([]);
     const eventFile = path.join(f.taskDir, 'events.jsonl');
     const taskFile = path.join(f.taskDir, 'task.json');
@@ -156,8 +165,7 @@ syncBuiltinESMExports();
       env: { ...f.env, ...(kill ? { KILL_TASK: taskFile } : {}) }, encoding: 'utf8', timeout: 120000,
     });
     const args = ['budget', 't1', '--command-wait-secs', '187', '--reason', 'owner: remote job latency'];
-    if (recover) assert.equal(call(args, true).signal, 'SIGKILL');
-    const r = call(recover ? ['status', 't1', '--json'] : args);
+    const r = call(args);
     assert.equal(r.status, 0, r.stderr);
     const text = readFileSync(eventFile, 'utf8');
     assert.ok(text.startsWith(before), 'all earlier lines remain unchanged and in order');
@@ -166,6 +174,6 @@ syncBuiltinESMExports();
     assert.equal(added[0].source, 'concurrent supervisor');
     assert.equal(added[1].after.commandWaitSecs, 187);
     assert.equal(f.nana('status', 't1').code, 0);
-    assert.equal(readFileSync(eventFile, 'utf8'), text, 'completed recovery adds nothing');
+    assert.equal(readFileSync(eventFile, 'utf8'), text, 'a status read adds nothing');
   }
 });

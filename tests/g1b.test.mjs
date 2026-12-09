@@ -1,8 +1,8 @@
 // Origin: G-1b
 // Done check for jstack G-1b (depends on G-1a): with several unintegrated tasks in one repository, a
 // moved base is merged before checks and review (not only after LAND, never over a pending SEND-BACK),
-// the task's change is measured from the merge-base, a lost land race re-merges instead of exiting 1
-// (capped at 3 per drive), landing is serialised by a short per-project land lock that is never
+// the task's change is measured from the merge-base, a lost land race stops with "drive again",
+// landing is serialised by a short per-project land lock that is never
 // cleared silently, and checks/builders see their task identity without it entering the reuse key.
 // Run from a jstack checkout root:
 //   node --test --test-concurrency=4 <this file>
@@ -237,58 +237,33 @@ test('3. a sibling lands while t2 has a pending SEND-BACK: the repair runs at th
   assert.deepEqual(parents(f, last), [builds[1].end.endTip, landed], 'the second review covers the merge of the landed base into the repaired tip');
 });
 
-test('4. a lost fast-forward race re-merges and lands (exit 0) with one land-raced event and checks at the landed merge', T, () => {
-  const f = acceptedT1();
-  const s = shim(f, { mode: 'ff', limit: 1 });
-  const d = f.nana('drive', 't1');
-  assert.equal(d.code, 0, `drive must re-merge after losing the land race, not exit 1: ${d.all}`);
-  assert.equal(f.status().state, 'integrated', d.all);
-  assert.equal(s.races(), 1, 'stage: the race did not happen');
-  assert.equal(raced(f.taskDir).length, 1, 'the lost race is a land-raced event');
-  assert.ok(onMain(f, 'race-1.txt') && onMain(f, 'feature.txt'), 'the winner\'s commit and the task both reach the base');
-  const ev = raced(f.taskDir)[0];
-  const winner = f.g('log', '--format=%H', '-n', '1', 'main', '--', 'race-1.txt');
-  assert.notEqual(ev.baseHeadSeen, ev.baseHeadNow, `land-raced records the head it read and the moved head: ${JSON.stringify(ev)}`);
-  assert.equal(ev.baseHeadNow, winner, 'baseHeadNow is the winner\'s commit');
-  assert.match(d.all, /main moved during land to [0-9a-f]+; merging/, 'drive prints the race and that it is merging');
-  const tip = f.g('rev-parse', 'main');
-  const landedCheck = JSON.parse(readFileSync(path.join(f.taskDir, 'checks', `${tip}.json`), 'utf8'));
-  assert.equal(landedCheck.pass, true, 'checks re-ran at the merge that landed');
-  assert.ok(Date.parse(landedCheck.ranAt) > Date.parse(ev.at), `the check at the landed merge ran after the race (${landedCheck.ranAt} vs ${ev.at}), not a stale pass`);
-  assert.equal(existsSync(LOCK(f)), false, 'the land lock is released after landing');
-});
+// Origin: S-3a, done check case 8. Retry-cap case 5 removed with automatic retries.
+for (const [number, mode] of [[4, 'ff'], [6, 'cas']]) {
+  test(`${number}. a lost ${mode} land race stops; a second drive merges and lands`, T, () => {
+    const f = acceptedT1();
+    if (mode === 'cas') f.g('checkout', '-q', '-b', 'owner-work');
+    const s = shim(f, { mode, limit: 1 });
+    const d = f.nana('drive', 't1');
+    assert.equal(d.code, 1, d.all);
+    assert.equal(s.races(), 1, 'stage: the rival landed once');
+    assert.equal(raced(f.taskDir).length, 0);
+    assert.ok(onMain(f, 'race-1.txt') && !onMain(f, 'feature.txt'));
+    const winner = f.g('rev-parse', 'main');
+    const stop = d.all.split('\n').filter((l) => l.startsWith('drive: stopped')).at(-1);
+    assert.ok(stop.includes(winner.slice(0, 12)), d.all);
+    assert.match(stop, /main.*nothing landed.*drive again/);
+    assert.equal(existsSync(LOCK(f)), false);
+    const again = f.nana('drive', 't1');
+    assert.equal(again.code, 0, again.all);
+    assert.equal(f.status().state, 'integrated');
+    assert.ok(onMain(f, 'race-1.txt') && onMain(f, 'feature.txt'));
+    const tip = f.g('rev-parse', 'main');
+    assert.equal(JSON.parse(readFileSync(path.join(f.taskDir, 'checks', `${tip}.json`), 'utf8')).pass, true);
+    if (mode === 'cas') assert.equal(f.g('branch', '--show-current'), 'owner-work');
+  });
+}
 
-test('5. three lost races stop one drive with the reason; the cap counts per drive, so the next drive retries and lands', T, () => {
-  const f = acceptedT1();
-  const s = shim(f, { mode: 'ff', limit: 99 });
-  const d = f.nana('drive', 't1');
-  assert.equal(d.code, 1, d.all);
-  assert.match(d.all.split('\n').filter((l) => l.startsWith('drive: stopped')).at(-1) ?? '', /lost the land race 3 times/, `the last stop line names the repeated land race: ${d.all}`);
-  assert.equal(s.races(), 3, 'three land attempts, then stop');
-  assert.equal(raced(f.taskDir).length, 3);
-  assert.notEqual(f.status().state, 'integrated');
-  assert.equal(existsSync(LOCK(f)), false, 'a stop releases the land lock');
-  s.set({ mode: 'ff', limit: 4 });
-  const d2 = f.nana('drive', 't1');
-  assert.equal(d2.code, 0, `a new drive starts its own count of 3 (one more race, then it lands): ${d2.all}`);
-  assert.equal(f.status().state, 'integrated', d2.all);
-  assert.equal(raced(f.taskDir).length, 4);
-});
-
-test('6. with the base branch not checked out, a lost compare-and-swap ref update is a land race too: drive re-merges and lands', T, () => {
-  const f = acceptedT1();
-  f.g('checkout', '-q', '-b', 'owner-work');
-  const s = shim(f, { mode: 'cas', limit: 1 });
-  const d = f.nana('drive', 't1');
-  assert.equal(d.code, 0, `a refused CAS update after the base moved must re-merge, not exit 1: ${d.all}`);
-  assert.equal(f.status().state, 'integrated', d.all);
-  assert.equal(s.races(), 1, 'stage: the CAS race did not happen');
-  assert.equal(raced(f.taskDir).length, 1);
-  assert.ok(onMain(f, 'race-1.txt') && onMain(f, 'feature.txt'), 'the winner\'s commit is kept (CAS, not overwrite) and the task lands');
-  assert.equal(f.g('branch', '--show-current'), 'owner-work', 'the owner\'s checkout is untouched');
-});
-
-test('7. two accepted tasks driven at the same moment both land, and main holds both', T, async () => {
+test('7. concurrent accepted tasks: the loser stops, then a second drive lands it', T, async () => {
   const f = fixture(['build-ok', 'review-land']);
   const s = shim(f, { mode: 'barrier' });
   const t2 = sibling(f, 't2', { modes: ['build-ok', 'review-land'] });
@@ -298,8 +273,11 @@ test('7. two accepted tasks driven at the same moment both land, and main holds 
   assert.equal(t2.status().state, 'accepted', 'stage: t2 not accepted');
   assert.ok(t2.env.PATH.startsWith(s.path), 'stage: the sibling does not use the shim');
   const [a, b] = await Promise.all([driveAsync(f.env, 't1'), driveAsync(t2.env, 't2')]);
-  assert.equal(a.code, 0, `t1:\n${a.all}`);
-  assert.equal(b.code, 0, `t2:\n${b.all}`);
+  assert.deepEqual([a.code, b.code].sort(), [0, 1], `t1:\n${a.all}\nt2:\n${b.all}`);
+  const loser = a.code ? { result: a, task: f, id: 't1' } : { result: b, task: t2, id: 't2' };
+  assert.match(loser.result.all, /nothing landed.*drive again/);
+  const again = loser.task.nana('drive', loser.id);
+  assert.equal(again.code, 0, again.all);
   assert.equal(f.status().state, 'integrated');
   assert.equal(t2.status().state, 'integrated');
   assert.ok(onMain(f, 'feature.txt') && onMain(f, 't2/feature.txt'), 'main holds both tasks');
@@ -309,7 +287,7 @@ test('7. two accepted tasks driven at the same moment both land, and main holds 
   assert.ok(ff.every((e) => e.lock !== null), `each fast-forward ran while a land lock was held: ${JSON.stringify(ff)}`);
   assert.deepEqual(ff.map((e) => JSON.parse(e.lock).task).sort(), ['t1', 't2'], 'each lander held the lock in its own name');
   assert.ok(ff[1].at - ff[0].at >= 3500, `the second fast-forward waited for the first lander's (barrier-held) land to finish: ${ff[1].at - ff[0].at} ms`);
-  assert.equal(raced(f.taskDir).length + raced(t2.taskDir).length, 1, 'exactly one lander saw the base move and re-merged');
+  assert.equal(raced(f.taskDir).length + raced(t2.taskDir).length, 0, 'no automatic race/retry event');
 });
 
 test('8. a land lock left by a dead process stops the land with its pid; it is never cleared silently', T, () => {

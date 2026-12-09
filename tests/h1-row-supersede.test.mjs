@@ -439,7 +439,7 @@ test('8. a red suite record at baseRev written after the clear still counts: G-2
   assert.equal(suite.count(), 4, 'stage: four suite runs');
   const d = f.nana('drive', 't1');
   assert.notEqual(d.code, 0, `drive built past a red→green suite pair at baseRev that no re-gate cleared: ${d.all}`);
-  assert.match(d.all, /suite-blocked/, `drive stops suite-blocked: ${d.all}`);
+  assert.match(d.all, /the base is already red:.*later green check does not clear it/, `drive refuses laundered base evidence: ${d.all}`);
   assert.deepEqual(x.builds('t1'), [], 'a build ran');
   assert.equal(f.calls().length, 0, 'a builder was launched');
 });
@@ -622,7 +622,7 @@ test('control C (passes at base): with no re-gate, a red→green suite pair at b
   assert.equal(suiteResult(f.nana('check', 't1').all, suite), 'pass', 'stage: run 2 is green');
   const d = f.nana('drive', 't1');
   assert.notEqual(d.code, 0, `drive built past a red→green suite pair at baseRev: ${d.all}`);
-  assert.match(d.all, /suite-blocked/, `drive stops suite-blocked: ${d.all}`);
+  assert.match(d.all, /the base is already red:.*later green check does not clear it/, `drive refuses laundered base evidence: ${d.all}`);
   assert.deepEqual(x.builds('t1'), [], 'a build ran');
   assert.equal(f.calls().length, 0, 'a builder was launched');
 });
