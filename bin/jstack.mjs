@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // jstack — build tool: brief -> pi builder -> project checks -> independent review -> local integration.
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { suiteEvidence, triageSuite, triageText, blockedText } from '../lib/suite-triage.mjs';
@@ -169,12 +169,13 @@ async function cmdStart(argv) {
   let servedOutcomes;
   let outcomePlan;
   let dependsOn;
+  let dependencies;
+  let supersedable = [];
   if (o.row !== undefined) {
     outcomePlan = o.plan ? path.resolve(o.plan) : o.trace ? path.resolve(o.trace, 'plan.md') : null;
     if (!outcomePlan) throw new Error('--row needs --plan <plan.md> or --trace <dir>');
     servedOutcomes = rowOutcomes(outcomePlan, o.row, briefText);
-    const dependencies = planRows(readFileSync(outcomePlan, 'utf8')).find((r) => r.id === o.row).dependsOn;
-    dependsOn = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, row: o.row, dependencies, base });
+    dependencies = planRows(readFileSync(outcomePlan, 'utf8')).find((r) => r.id === o.row).dependsOn;
   }
   const title = briefText.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '') ?? 'task';
   const id = o.id ?? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task'}-${now().slice(0, 10)}`;
@@ -201,8 +202,34 @@ async function cmdStart(argv) {
   const warnings = briefWarnings(briefText);
   const playbook = o.playbook ? playbookRecord(o.playbook) : null;
   const playbookDefaults = playbook ? playbookLimits(playbook) : {};
-  mkdirSync(paths.dir, { recursive: true });
+  const builder = parseModel(o.builder, DEFAULT_BUILDER);
+  const reviewer = parseModel(o.reviewer, DEFAULT_REVIEWER);
+  const budget = {
+    maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
+    sessionMaxBytes: int(o['session-max-bytes'], 'session-max-bytes', 10485760),
+    noProgressSecs: int(o['no-progress-secs'], 'no-progress-secs', 1800),
+    commandWaitSecs: int(o['command-wait-secs'], 'command-wait-secs', 2700), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
+    checkSecs: int(o['check-secs'], 'check-secs', 1800), stallSecs: int(o['stall-secs'], 'stall-secs', 300),
+  };
   const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases, acceptCases });
+  const planRealpath = outcomePlan ? realpathSync(outcomePlan) : undefined;
+  if (outcomePlan) ({ dependsOn, supersedable } = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, row: o.row, dependencies, base }));
+  const locked = [], marked = [];
+  try {
+    for (const twin of supersedable) {
+      try { acquireLock(twin.paths, { run: 'supersede', holder: lockHolder() }); }
+      catch (error) { throw new Error(`task ${twin.task} has an active or unrecovered run: ${error.message}`); }
+      locked.push(twin);
+    }
+    for (const twin of locked) {
+      if (readSuperseded(twin) || !neverBuilt(twin)) throw new Error(`task ${twin.task} changed while this start ran; start again`);
+    }
+    try {
+      for (const twin of locked) {
+        writeJsonAtomic(twin.paths.superseded, { by: `${project}/${id}`, at: now(), baseRev: twin.record.baseRev });
+        marked.push(twin);
+      }
+  mkdirSync(paths.dir, { recursive: true });
   copyFileSync(path.resolve(o.brief), paths.brief);
   let dataTrace;
   if (o.trace) {
@@ -226,17 +253,11 @@ async function cmdStart(argv) {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
     checks, pins, harmCases, ...(acceptCases.length ? { acceptCases } : {}), ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
-    builder: parseModel(o.builder, DEFAULT_BUILDER), reviewer: parseModel(o.reviewer, DEFAULT_REVIEWER),
+    builder, reviewer,
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
-    ...(servedOutcomes ? { plan: outcomePlan, planRealpath: realpathSync(outcomePlan), row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
-    budget: {
-      maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
-      sessionMaxBytes: int(o['session-max-bytes'], 'session-max-bytes', 10485760),
-      noProgressSecs: int(o['no-progress-secs'], 'no-progress-secs', 1800),
-      commandWaitSecs: int(o['command-wait-secs'], 'command-wait-secs', 2700), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
-      checkSecs: int(o['check-secs'], 'check-secs', 1800), stallSecs: int(o['stall-secs'], 'stall-secs', 300),
-    },
+    ...(servedOutcomes ? { plan: outcomePlan, planRealpath, row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
+    budget,
     createdAt: now(),
   };
   if (record.builder.provider === record.reviewer.provider && record.builder.model === record.reviewer.model) {
@@ -247,6 +268,17 @@ async function cmdStart(argv) {
   out(`created ${project}/${id}\n  brief ${paths.brief}\n  worktree ${record.worktree} (${branch} from ${base} @ ${baseRev.slice(0, 12)})\n  checks: ${checks.join(' ; ')}`);
   for (const w of warnings) out(`  warning: ${w}`);
   out(`next: jstack build ${project}/${id}`);
+    } catch (error) {
+      for (const twin of marked) rmSync(twin.paths.superseded, { force: true });
+      throw error;
+    }
+    for (const twin of marked) {
+      event(twin.paths, 'superseded', { by: `${project}/${id}` });
+      out(`supersedes ${project}/${twin.task} (never built)`);
+    }
+  } finally {
+    for (const twin of locked.reverse()) releaseLock(twin.paths, 'supersede');
+  }
 }
 
 const ctxOf = (ref) => findTask(ref);
@@ -336,6 +368,7 @@ async function baseGate(ctx, { gate = false } = {}) {
 }
 
 async function cmdGate(ctx) {
+  refuseSuperseded(ctx);
   const s = deriveStatus(ctx);
   if (s.state !== 'ready-to-build') throw new Error(`gate runs at the base before the first build; ${s.task} is ${s.state}`);
   const why = await baseGate(ctx, { gate: true });
@@ -346,6 +379,7 @@ async function cmdGate(ctx) {
 }
 
 async function cmdDrive(ctx, o) {
+  refuseSuperseded(ctx);
   // Runner: takes only steps whose evidence is unambiguous. At a judgment stop it runs a fresh
   // read-only Lead and carries out its call. Failed checks go straight back to the builder.
   const deadline = o['timeout-secs'] ? Date.now() + Number(o['timeout-secs']) * 1000 : 0;
@@ -638,6 +672,7 @@ async function main() {
     case 'drive': {
       const o = parse(argv, { integrate: 'bool', 'no-land': 'bool', 'timeout-secs': 'str' });
       const ctx = ctxOf(o._[0]);
+      refuseSuperseded(ctx);
       try { return await cmdDrive(ctx, o); }
       finally { publishSummary(ctx); }
     }
