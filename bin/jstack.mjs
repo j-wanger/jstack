@@ -492,7 +492,7 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'ready-to-build') {
         const gate = await baseGate(fresh);
-        if (gate) return stopped(gate);
+        if (gate) return stopped(/^base checks could not run cleanly: /.test(gate) ? gate : `${gate}. ${baseGateNext(fresh.record, gate)}`);
         startBuild(fresh); continue;
       }
       if (s.state === 'uncommitted' && s.lastBuild?.outcome === 'completed' && !commitNudged) {
