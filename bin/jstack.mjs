@@ -679,7 +679,9 @@ async function cmdDrive(ctx, o) {
         if (++landRaces >= 3) return stopped('lost the land race 3 times; drive again');
         continue;
       }
-      return stopped(error.message);
+      return stopped(error.keptImageOriginal
+        ? `${error.message}; restore the kept original, then continue: \`jstack drive ${s.task}\``
+        : error.message);
     } finally {
       if (mergeLocked) releaseLock(fresh.paths, 'base-merge');
     }
