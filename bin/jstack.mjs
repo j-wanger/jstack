@@ -405,8 +405,6 @@ async function cmdDrive(ctx, o) {
           stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
           return out(standing.body);
         }
-        acquireLock(fresh.paths, { run: 'base-merge', holder: lockHolder() });
-        mergeLocked = true;
       }
       if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
       if (s.tip && !s.activeRun) {
@@ -418,6 +416,10 @@ async function cmdDrive(ctx, o) {
         const problems = harmProblems(fresh);
         if (problems.length) return stopped(problems.join('; '));
         continue;
+      }
+      if (s.state === 'base-moved') {
+        acquireLock(fresh.paths, { run: 'base-merge', holder: lockHolder() });
+        mergeLocked = true;
       }
       if (s.state === 'ready-to-build') {
         const gate = await baseGate(fresh);
