@@ -215,6 +215,7 @@ async function cmdStart(argv) {
   const planRealpath = outcomePlan ? realpathSync(outcomePlan) : undefined;
   if (outcomePlan) ({ dependsOn, supersedable } = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, row: o.row, dependencies, base }));
   const locked = [], marked = [];
+  let record;
   try {
     for (const twin of supersedable) {
       try { acquireLock(twin.paths, { run: 'supersede', holder: lockHolder() }); }
@@ -249,7 +250,7 @@ async function cmdStart(argv) {
   }
   mkdirSync(path.dirname(worktree), { recursive: true });
   git(top, ['worktree', 'add', '-b', branch, worktree, baseRev]);
-  const record = {
+  record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
     checks, pins, harmCases, ...(acceptCases.length ? { acceptCases } : {}), ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
@@ -265,17 +266,19 @@ async function cmdStart(argv) {
   }
   writeJsonAtomic(paths.task, record);
   event(paths, 'created', { base, baseRev, worktree: record.worktree, brief: record.brief });
-  out(`created ${project}/${id}\n  brief ${paths.brief}\n  worktree ${record.worktree} (${branch} from ${base} @ ${baseRev.slice(0, 12)})\n  checks: ${checks.join(' ; ')}`);
-  for (const w of warnings) out(`  warning: ${w}`);
-  out(`next: jstack build ${project}/${id}`);
     } catch (error) {
-      for (const twin of marked) rmSync(twin.paths.superseded, { force: true });
+      // Once the successor is published it can build: keep its predecessors
+      // superseded even if a later creation step (such as the event append) fails.
+      if (!existsSync(paths.task)) {
+        for (const twin of marked) rmSync(twin.paths.superseded, { force: true });
+      }
       throw error;
     }
-    for (const twin of marked) {
-      event(twin.paths, 'superseded', { by: `${project}/${id}` });
-      out(`supersedes ${project}/${twin.task} (never built)`);
-    }
+    for (const twin of marked) event(twin.paths, 'superseded', { by: `${project}/${id}` });
+    out(`created ${project}/${id}\n  brief ${paths.brief}\n  worktree ${record.worktree} (${branch} from ${base} @ ${baseRev.slice(0, 12)})\n  checks: ${checks.join(' ; ')}`);
+    for (const w of warnings) out(`  warning: ${w}`);
+    out(`next: jstack build ${project}/${id}`);
+    for (const twin of marked) out(`supersedes ${project}/${twin.task} (never built)`);
   } finally {
     for (const twin of locked.reverse()) releaseLock(twin.paths, 'supersede');
   }
@@ -341,11 +344,7 @@ async function baseGate(ctx, { gate = false, fresh = false } = {}) {
   } else {
     out(`drive: base checks at ${record.baseRev.slice(0, 12)}${reused ? ` reused from \`jstack gate\` (ran ${reused.ranAt})` : ''}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
   }
-  if (r.problems.length) {
-    const reason = `base checks could not run cleanly: ${r.problems.join('; ')}`;
-    event(paths, 'base-gate', { revision: record.baseRev, reason });
-    return reason;
-  }
+  if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; ${gate ? 'gate' : 'drive'} again to re-run them`;
   const acceptedHarm = harms.results.find((x) => x.exit === 0 && !x.timedOut && !x.signal && !x.error);
   const rejectedAccept = (harms.acceptResults ?? []).find((x) => Number.isInteger(x.exit) && x.exit !== 0 && !x.timedOut && !x.signal && !x.error);
   const harmStop = harms.problems.length ? `harm/accept cases could not run cleanly: ${harms.problems.join('; ')}`
@@ -379,7 +378,7 @@ async function cmdGate(ctx) {
   const why = await baseGate(ctx, { gate: true, fresh });
   refuseSuperseded(ctx);
   if (why) { out(`gate: STOP — ${why}. ${baseGateNext(ctx.record, why)}`); process.exitCode = 1; return; }
-  if (fresh) {
+  if (s.state === 'base-gate') {
     const { record, paths } = ctx;
     const green = readCurrentCheck(paths, gateFile(paths));
     const suite = new Set(taskChecks(record).filter(x => x.role === 'suite').map(x => x.command));
