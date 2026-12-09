@@ -17,7 +17,7 @@ test('checks and a LAND review after a failed build at the same tip are accepted
   assert.equal(failed.state, 'failed');
   assert.equal(failed.tip, tip);
   assert.equal(f.nana('check', 't1').code, 0);
-  assert.equal(failed.state, f.status().state, 'checks alone are not enough');
+  assert.equal(f.status().state, 'ready-for-review', 'a passing re-check after a commit-less failure opens review');
   f.nana('review', 't1', '--wait');
   const s = f.status();
   assert.equal(s.state, 'accepted', JSON.stringify(s));
@@ -45,7 +45,7 @@ test('a review after the failed build at another revision does not count', T, ()
   f.wg('commit', '-q', '--allow-empty', '-m', 'other revision');
   f.nana('review', 't1', '--wait');
   f.wg('reset', '-q', '--hard', tip);
-  f.nana('check', 't1');
+  // No passing re-check: a review at another revision cannot open this tip.
   const s = f.status();
   assert.equal(s.tip, tip);
   assert.equal(s.state, 'failed', JSON.stringify(s));

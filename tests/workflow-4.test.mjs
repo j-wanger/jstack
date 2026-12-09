@@ -100,7 +100,7 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   assert.equal(r.lead.byDecision.BUILD, 1);
   assert.equal(r.review.verdict, 'LAND', 'the report shows the evidence an integrated tip rested on');
   assert.equal(r.checks.pass, true);
-  assert.equal(r.budget.builds, '2/4');
+  assert.equal(r.budget.builds, '2/8');
   assert.equal(r.reflect, false);
   assert.equal(r.leadSetAside.length, 1, 'the struck item reaches the owner report');
   assert.match(r.leadSetAside[0].text, /^STRIKE: the suggested regression suite/);

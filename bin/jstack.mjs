@@ -12,9 +12,10 @@ import { captureHarmInputs, hasBaseCases, harmFiles, harmKey, harmProblems, runH
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
+import { buildInfraCause } from '../lib/build-class.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteOwnerAnswers, suiteHoldText } from '../lib/lead.mjs';
-import { playbookLimits, playbookRecord } from '../lib/playbooks.mjs';
+import { playbookRecord } from '../lib/playbooks.mjs';
 import { report, formatReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
 import { recordClaim } from '../lib/claims.mjs';
@@ -84,10 +85,7 @@ const USAGE = `usage: jstack <command> [options]
                               Recorded before/after with the reason; applies from the next run,
                               never to an active run. --stall-secs is for reviews only;
                               builds use --no-progress-secs. There is no build-seconds limit.
-                              Build slots sum the classes shown by status/report: unchanged infrastructure
-                              failures cost 0; partial-progress, repair, repetition, no-change and unknown cost 1.
-                              Evidence-only costs 1, or 0 if nothing new precedes the next build.
-                              One completed commit-less nudge is exempt; imported base history is not builder work.
+                              Every build counts; reviews count when completed.
   brief-template              print a compact brief template
   trace commit <trace.md>     freeze the H and M rows' predictions (cost, predicted) in <trace.md>.jsonl
   trace probe <trace.md> --run "sh probes.sh <data dir>"
@@ -201,11 +199,10 @@ async function cmdStart(argv) {
   });
   const warnings = briefWarnings(briefText);
   const playbook = o.playbook ? playbookRecord(o.playbook) : null;
-  const playbookDefaults = playbook ? playbookLimits(playbook) : {};
   const builder = parseModel(o.builder, DEFAULT_BUILDER);
   const reviewer = parseModel(o.reviewer, DEFAULT_REVIEWER);
   const budget = {
-    maxBuilds: int(o['max-builds'], 'max-builds', playbookDefaults.builds ?? 4), maxReviews: int(o['max-reviews'], 'max-reviews', playbookDefaults.reviews ?? 4),
+    maxBuilds: int(o['max-builds'], 'max-builds', 8), maxReviews: int(o['max-reviews'], 'max-reviews', 4),
     sessionMaxBytes: int(o['session-max-bytes'], 'session-max-bytes', 10485760),
     noProgressSecs: int(o['no-progress-secs'], 'no-progress-secs', 1800),
     commandWaitSecs: int(o['command-wait-secs'], 'command-wait-secs', 2700), reviewSecs: int(o['review-secs'], 'review-secs', 1800),
@@ -421,7 +418,7 @@ async function cmdDrive(ctx, o) {
   const repair = (c, s, opts) => {
     const mark = evidenceAt(c, s.tip);
     if (lastRepair?.mark === mark) return `two repairs in a row at ${s.tip.slice(0, 12)} with nothing new in between (no new commit, review, check result or owner decision); diagnose or replan`;
-    lastRepair = { mark, run: startBuild(c, opts).runName };
+    lastRepair = { mark, run: build(c, opts).runName };
     return null;
   };
   // The last repair changed nothing drive can see and did not report DONE.
@@ -449,19 +446,45 @@ async function cmdDrive(ctx, o) {
     const why = repair(c, s, { lead: text });
     return why ? { failure: why } : { again: true };
   };
-  let commitNudged = false;
   let landRaces = 0;
   const failed = (message) => { process.exitCode = 1; return out(message); };
   const stopped = (why) => failed(`drive: stopped — ${why}`);
   // Reviews this drive launched. One that never started (its checkout or launch failed) is not
   // retried here: the same fault usually persists for seconds to minutes, so drive returns control.
   const launched = new Set();
-  const review = (c, opts) => { launched.add(startReview(c, opts).runName); };
+  // Track launches, not just observed running states: a supervisor may finish before the next poll.
+  const pending = new Set();
+  const build = (c, opts) => {
+    const run = startBuild(c, opts);
+    pending.add(run.runName);
+    return run;
+  };
+  const review = (c, opts) => {
+    const tip = git(c.record.worktree, ['rev-parse', 'HEAD']);
+    const atTip = listRuns(c.paths).filter((r) => r.name.endsWith('review') && r.end && !reviewNotStarted(r) && (r.end.revision ?? r.run?.revision) === tip);
+    const last2 = atTip.slice(-2);
+    if (last2.length === 2 && last2.every((r) => r.end.outcome !== 'completed') && last2.some((r) => launched.has(r.name))) {
+      throw new Error(`review did not complete twice in a row at ${tip.slice(0, 12)}; see ${last2[1].name}; drive again for one fresh review: \`jstack drive ${c.project}/${c.task}\``);
+    }
+    const run = startReview(c, opts);
+    launched.add(run.runName);
+    pending.add(run.runName);
+  };
   for (let step = 0; step < 50; step++) {
     const fresh = findTask(`${ctx.project}/${ctx.task}`);
     const s = deriveStatus(fresh);
     if (deadline && Date.now() > deadline && s.state !== 'integrated' && !(s.state === 'accepted' && !land)) return failed('drive: timeout; work continues in its run if one is active');
-    const lastRun = listRuns(fresh.paths).at(-1);
+    const runs = listRuns(fresh.paths);
+    if (s.activeRun) pending.add(s.activeRun.name); // Adopt an already-running build or review.
+    for (const name of pending) {
+      const ended = runs.find((r) => r.name === name);
+      if (!ended?.end) continue;
+      pending.delete(name);
+      if (ended.end.outcome === 'cancelled') return stopped(`${name} was cancelled; drive again to continue: \`jstack drive ${s.task}\``);
+      const cause = name.endsWith('build') ? buildInfraCause(ended) : null;
+      if (cause) return stopped(`build ${name} ${cause}; drive again to re-run it (counts against the build cap): \`jstack drive ${s.task}\``);
+    }
+    const lastRun = runs.at(-1);
     if (lastRun && launched.has(lastRun.name) && reviewNotStarted(lastRun)) {
       return stopped(`${describeNotStarted(lastRun)}. Nothing was reviewed; it does not count toward the review budget or the two-failure stop. Fix the cause, then retry with \`jstack drive ${s.task}\``);
     }
@@ -493,7 +516,14 @@ async function cmdDrive(ctx, o) {
           return out(standing.body);
         }
       }
-      if (s.state === 'running' || s.state === 'starting') { await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 }); continue; }
+      if (s.state === 'running' || s.state === 'starting') {
+        await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 });
+        continue;
+      }
+      if (s.state === 'failed') {
+        const last = listRuns(fresh.paths).filter((r) => r.name.endsWith('build')).at(-1);
+        if (last && buildInfraCause(last)) { build(fresh, { rerun: last.name }); continue; }
+      }
       if (s.tip && !s.activeRun) {
         const problems = reviewEvidenceProblems(fresh, s.tip);
         if (problems.length) return stopped(problems.join('; '));
@@ -511,12 +541,7 @@ async function cmdDrive(ctx, o) {
       if (s.state === 'ready-to-build') {
         const gate = await baseGate(fresh);
         if (gate) return stopped(/^base checks could not run cleanly: /.test(gate) ? gate : `${gate}. ${baseGateNext(fresh.record, gate)}`);
-        startBuild(fresh); continue;
-      }
-      if (s.state === 'uncommitted' && s.lastBuild?.outcome === 'completed' && !commitNudged) {
-        commitNudged = true;
-        startBuild(fresh, { nudge: true, message: 'Your last build left uncommitted changes in the worktree. Commit what you intended with explicit paths and remove what you did not intend, then report.' });
-        continue;
+        build(fresh); continue;
       }
       if (s.state === 'ready-for-review') {
         if (!s.acceptance?.checks) { const r = await runChecks(fresh); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }

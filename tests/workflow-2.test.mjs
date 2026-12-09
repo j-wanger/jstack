@@ -73,19 +73,18 @@ test('cancel stops the whole process group and keeps the work', T, async () => {
   assert.equal(f.calls().length, 1);
 });
 
-test('only completed reviews use the review budget; two failed reviews in a row at one tip stop', T, () => {
-  const f = fixture(['build-ok', 'hang', 'hang'], { extra: ['--stall-secs', '2'] });
-  f.nana('build', 't1', '--wait'); f.nana('check', 't1');
-  for (let i = 0; i < 2; i++) {
-    const r = f.nana('review', 't1', '--wait');
-    assert.equal(r.code, 0, r.all);
-  }
+test('only completed reviews use the review budget; drive stops after two failures but a hand-run review is admitted', T, () => {
+  const f = fixture(['build-ok', 'exit-nonzero', 'exit-nonzero', 'review-land']);
+  const d = f.nana('drive', 't1');
+  assert.equal(d.code, 1, d.all);
+  assert.match(d.all, /did not complete twice in a row/);
+  assert.equal(f.calls().length, 3, 'drive launched no third review');
   const s = f.status();
   assert.match(s.budget.reviews, /^0\//, JSON.stringify(s.budget));
-  const third = f.nana('review', 't1');
-  assert.notEqual(third.code, 0, third.all);
-  assert.match(third.all, /did not complete twice in a row/);
-  assert.equal(f.calls().length, 3, 'no third review was launched');
+  const third = f.nana('review', 't1', '--wait');
+  assert.equal(third.code, 0, third.all);
+  assert.equal(f.calls().length, 4);
+  assert.equal(f.status().state, 'accepted');
 });
 
 test('a review whose checkout fails is an infrastructure failure: not counted, no immediate retry, drive stops with the error', T, () => {
@@ -191,10 +190,10 @@ test('playbook prerequisites are checked at base before the first build', T, () 
     assert.match(f.nana('drive', 't1').out, /base-gate/, 'a second drive does not build past the gate');
     assert.equal(f.calls().length, 0);
   }
-  // a passing gate builds, and the playbook's own limits apply
+  // a passing gate builds, with the shared default limits
   const g = fixture(['build-ok', 'review-land'], { extra: ['--playbook', 'refactor'], checks: ['test -f README.md'] });
   const rec = JSON.parse(readFileSync(path.join(g.taskDir, 'task.json'), 'utf8'));
-  assert.deepEqual([rec.budget.maxBuilds, rec.budget.maxReviews], [3, 2]);
+  assert.deepEqual([rec.budget.maxBuilds, rec.budget.maxReviews], [8, 4]);
   g.nana('drive', 't1');
   assert.equal(g.status().state, 'integrated');
 });

@@ -86,16 +86,14 @@ test('SET_ASIDE: Lead STRIKE/DISPUTE lines match with bullets, numbering or bold
   for (const l of ['FIX: x', 'The reviewer would DISPUTE this', '- FIX: STRIKE later']) assert.ok(!SET_ASIDE.test(l), l);
 });
 
-test('a build that leaves uncommitted work is sent back once to commit; the report shows outside commits and answers', T, () => {
-  const f = fixture(['build-dirty', 'build-ok', 'review-land']);
-  f.nana('drive', 't1');
-  assert.equal(f.status().state, 'integrated');
-  assert.match(f.calls()[1].args.at(-1), /left uncommitted changes/);
-  // on a bug-fix task the base gate's expected red record is not handed to the builder as a repair
-  const b = fixture(['build-dirty', 'build-ok', 'review-land'], { extra: ['--playbook', 'bug-fix'] });
-  b.nana('drive', 't1');
-  assert.equal(b.status().state, 'integrated');
-  assert.doesNotMatch(b.calls()[1].args.at(-1), /declared project checks failed/);
+test('a build that leaves uncommitted work stops without a build; the report shows outside commits and answers', T, () => {
+  for (const extra of [[], ['--playbook', 'bug-fix']]) {
+    const f = fixture(['build-dirty'], { extra });
+    const d = f.nana('drive', 't1');
+    assert.equal(d.code, 1, d.all);
+    assert.equal(f.status().state, 'uncommitted');
+    assert.equal(f.calls().length, 1, 'no commit nudge');
+  }
   const g = fixture(['build-ok', 'review-land']);
   g.nana('build', 't1', '--wait');
   writeFileSync(path.join(g.worktree, 'extra.txt'), 'by hand\n');

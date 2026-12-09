@@ -65,10 +65,15 @@ test('a builder that makes no progress is stopped once as no-progress and not re
   assert.equal(f.calls().length, 1, 'the build command ran the builder once');
 });
 
-test('after a no-progress stop, drive asks a fresh Lead before any new build', T, () => {
-  const f = fixture(['hang'], { lead: ['park'] });
+test('a no-progress stop ends drive without a Lead; a re-drive re-runs it', T, () => {
+  const f = fixture(['hang', 'build-ok', 'review-land'], { lead: ['park'] });
   setBudget(f, { noProgressSecs: 2, commandWaitSecs: 3 });
-  f.nana('drive', 't1');
+  const d = f.nana('drive', 't1');
+  assert.equal(d.code, 1, d.all);
+  assert.match(d.out, /drive: stopped.*001-build.*no.progress.*jstack drive proj\/t1/);
   assert.equal(f.calls().length, 1, 'drive did not start a second build on its own');
-  assert.equal(f.leadCalls().length, 1, 'drive ran a Lead at the no-progress stop');
+  assert.equal(f.leadCalls().length, 0);
+  assert.equal(f.nana('drive', 't1').code, 0);
+  assert.equal(f.status().state, 'integrated');
+  assert.equal(f.leadCalls().length, 0);
 });

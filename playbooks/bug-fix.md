@@ -79,4 +79,4 @@ Once the first build has started, when a repro fails for the wrong reason, or st
 
 ## Defaults
 
-Builds 3, reviews 3. The owner's request overrides.
+Builds 8, reviews 4. The owner's request overrides.

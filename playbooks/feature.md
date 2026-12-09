@@ -84,4 +84,4 @@ When a done check fails and someone proposes to change it (builder, reviewer, Le
 
 ## Defaults
 
-Builds 4, reviews 3. The owner's request overrides.
+Builds 8, reviews 4. The owner's request overrides.

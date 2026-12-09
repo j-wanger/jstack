@@ -267,7 +267,7 @@ test('1b. T3: the suite-red Lead reached through REVIEW answers REVIEW: drive st
 });
 
 test('1c. T3 at build-failed: a repair build that commits and then fails, Lead REVIEW, the same command fails again: a suite-red Lead stop', T, async () => {
-  const { f } = setup({ kind: 'notfixed' }, ['build-ok', 'build-commit-fail'], { lead: ['review', 'park'] });
+  const { f } = setup({ kind: 'notfixed' }, ['build-ok', 'commit-crash'], { lead: ['review', 'park'] });
   const d = await run(f, 'drive', 't1');
   assert.deepEqual(leadDirs(f), ['001-build-failed', '002-suite-red'], `the repeated task verdict reached from the build-failed Lead REVIEW is the suite-red stop:\n${d.all}`);
   const builds = runsOf(f, 'build');
@@ -336,7 +336,7 @@ test('2. T4: a sibling lands during a triage entered from the builder-stopped Le
 });
 
 test('2b. T4 at build-failed: a sibling lands during a triage entered from the build-failed Lead REVIEW, verdict task: the same merge-first order', T, async () => {
-  const { f, s } = setup({ kind: 'race', verdict: 'task' }, ['build-commit-fail', 'build-fix', 'review-land'], { lead: ['review', 'park'] });
+  const { f, s } = setup({ kind: 'race', verdict: 'task' }, ['commit-crash', 'build-fix', 'review-land'], { lead: ['review', 'park'] });
   const d = await run(f, 'drive', 't1');
   assert.notEqual(endTip(f, runsOf(f, 'build')[0]), JSON.parse(readFileSync(path.join(f.taskDir, 'task.json'), 'utf8')).baseRev, `stage: the failed first build committed:\n${d.all}`);
   assertMergedThenChecked(f, s, d.all, '001-build-failed');

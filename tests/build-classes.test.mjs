@@ -1,5 +1,5 @@
 // Origin: B2-5
-// Contract check for jstack B2-5: the build budget counts a build by what it left, and status shows each build's class.
+// S-3b: every build counts; attribution still excludes imported base history.
 // Run from a jstack checkout: node --test <this file>. Uses the checkout's tests/helpers.mjs and fake-builder.mjs beside this file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,21 +26,12 @@ function task(modes) {
   return { f, s: f.status(), text: f.nana('status', 't1').out + f.nana('report', 't1').out };
 }
 const builds = (s) => s.runs.filter((r) => r.name.endsWith('build'));
-const classes = (s) => builds(s).map((r) => r.class);
-
-test('infrastructure failure with no change is free; a no-progress stop with a commit and a real repair count', T, () => {
+test('every build counts, including infrastructure failure and a no-progress stop', T, () => {
   const { s, text } = task(['infra', 'partial', 'repair']);
-  assert.equal(s.budget.builds.split('/')[0], '2', `builds used: ${s.budget.builds}`);
-  assert.deepEqual(classes(s), ['infrastructure', 'partial-progress', 'repair']);
-  assert.deepEqual(builds(s).map((r) => r.charge), [0, 1, 1]);
-  for (const c of ['infrastructure', 'partial-progress', 'repair']) assert.ok(text.includes(c), `status or report text names class ${c}`);
-});
-
-test('an evidence-only build and a repeated no-change build are separate classes; the repetition is charged', T, () => {
-  const { s, text } = task(['repair', 'evidence', 'evidence']);
-  assert.deepEqual(classes(s), ['repair', 'evidence-only', 'repetition']);
-  assert.equal(builds(s)[2].charge, 1, 'the repetition is charged');
-  for (const c of ['evidence-only', 'repetition']) assert.ok(text.includes(c), `status or report text names class ${c}`);
+  assert.equal(s.budget.builds, '3/6');
+  assert.deepEqual(builds(s).map((r) => r.outcome), ['failed', 'no-progress', 'completed']);
+  for (const b of builds(s)) assert.ok(text.includes(`build ${b.name}: ${b.outcome}, ${b.builderCommits} builder commit(s)`), text);
+  assert.doesNotMatch(text, /charge|class:/);
 });
 
 test('commits brought in from the base are not builder progress', T, () => {
@@ -51,5 +42,5 @@ test('commits brought in from the base are not builder progress', T, () => {
   const s = f.status();
   const b = builds(s)[0];
   assert.equal(b.builderCommits, 0, `the 3 base commits the build fast-forwarded are not builder commits: ${JSON.stringify(b)}`);
-  assert.equal(b.class, 'infrastructure', 'an infrastructure failure that only brought in base history is infrastructure');
+  assert.match(f.nana('status', 't1').out, /build 001-build: failed, 0 builder commit\(s\)/);
 });

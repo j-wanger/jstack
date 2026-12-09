@@ -67,4 +67,4 @@ When a pin fails and someone proposes to change it (builder, reviewer, Lead or F
 
 ## Defaults
 
-Builds 3, reviews 2. The owner's request overrides.
+Builds 8, reviews 4. The owner's request overrides.
