@@ -518,10 +518,11 @@ test('7a. S5c: when the tip failure names no test, base-red still follows the ba
   assert.equal(runsOf(f, 'build').length, 1);
 });
 
-test('7b. S5c: a named failure pushed out of the 4000-character tail is unnamed: base-red by exit, with the could-not-be-compared warning', T, async () => {
+// Origin: I-1 — full verified logs supersede the tail-only expectation.
+test('7b. S5c: a named failure outside the tail is compared from the full log: base-red without the unnamed warning', T, async () => {
   const { f, s } = setup({ kind: 'longtail' }, ['build-ok']);
   const d = await run(f, 'drive', 't1');
-  assert.match(d.all, /could not be compared/i, `names cut off by the tail cap are not compared, and the stop says so:\n${d.all}`);
+  assert.doesNotMatch(d.all, /could not be compared/i, `full logs retain names outside the tail:\n${d.all}`);
   const st = await status(f);
   assert.equal(verdictOf(f, st.tip, s.command), 'base-red');
   assert.equal(d.code, 1);
