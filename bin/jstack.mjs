@@ -431,6 +431,20 @@ async function cmdDrive(ctx, o) {
     return !(e?.outcome === 'completed' && e.reportVerdict === 'DONE');
   };
   const NO_PROGRESS = 'the last repair made no new commit, review, check result or owner decision, and did not report DONE; diagnose or replan';
+  // All triage entry points share this ordered outcome path. Only the caller's
+  // budget wording differs; startBuild retains the ordinary build-budget guard.
+  const resolveTriage = (c, s, t, main = false) => {
+    if (t && git(c.record.repo, ['rev-parse', `refs/heads/${c.record.base}`]) !== t.baseHead) return { again: true };
+    const e = suiteEvidence(c, s.tip);
+    if (e.blocks.length) return { failure: `suite-blocked: ${blockedText(e, c.record)}` };
+    const text = triageText(t, c.record);
+    out(text);
+    if (repeatsSuiteRepair(c, t)) return { stop: { kind: 'suite-red', run: s.tip, output: text } };
+    if (main && s.next.startsWith('repair budget')) return { failure: `repair budget exhausted\n${text}` };
+    if (repairStalled(c, s)) return { failure: NO_PROGRESS };
+    const why = repair(c, s, { lead: text });
+    return why ? { failure: why } : { again: true };
+  };
   let commitNudged = false;
   let landRaces = 0;
   const failed = (message) => { process.exitCode = 1; return out(message); };
@@ -530,23 +544,30 @@ async function cmdDrive(ctx, o) {
         review(fresh); continue;
       }
       let suiteStop = answeredSuite ? { kind: 'suite-red', run: s.tip, output: triageText(answeredSuite, fresh.record) } : null;
-      if (['changes-requested', 'suite-blocked', 'triage-inconclusive'].includes(s.state)) {
-        let e = suiteEvidence(fresh, s.tip);
-        if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
-        const t = await triageSuite(fresh, s.tip, out);
-        if (t) {
-          if (git(fresh.record.repo, ['rev-parse', `refs/heads/${fresh.record.base}`]) !== t.baseHead) continue;
-          e = suiteEvidence(fresh, s.tip);
-          if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
-          const text = triageText(t, fresh.record);
-          out(text);
-          if (repeatsSuiteRepair(fresh, t)) suiteStop = { kind: 'suite-red', run: s.tip, output: text };
-          if (!suiteStop && s.next.startsWith('repair budget')) return stopped(`repair budget exhausted\n${text}`);
-          if (!suiteStop && s.state !== 'changes-requested') {
-            const why = repair(fresh, s, { lead: text });
-            if (why) return stopped(why);
-            continue;
-          }
+      // A stopped-build REVIEW also authorises checking drive's clean merge(s),
+      // but not reviewing a new commit. Derive the carry solely from records.
+      let reviewTip = lastLead?.decision === 'REVIEW' && ['builder-stopped', 'build-failed'].includes(lastLead.stop) ? lastLead.tip : null;
+      const merges = readJsonl(fresh.paths.events).filter(e => e.kind === 'base-merged');
+      for (let next; reviewTip && reviewTip !== s.tip && (next = merges.find(e => e.tip === reviewTip)); ) reviewTip = next.merge;
+      const stoppedBuild = ['unverified', 'failed'].includes(s.state);
+      const carriedReview = stoppedBuild && lastLead?.tip !== s.tip && reviewTip === s.tip;
+      if (carriedReview && !readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`))) {
+        const c = await runChecks(fresh);
+        out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0,12)}`);
+        continue;
+      }
+      const current = stoppedBuild ? suiteEvidence(fresh, s.tip).current : null;
+      const repeated = current && repeatsSuiteRepair(fresh, current);
+      if (['changes-requested', 'suite-blocked', 'triage-inconclusive'].includes(s.state) || repeated || carriedReview) {
+        const e = suiteEvidence(fresh, s.tip);
+        // Historical blocks still hold without launching another trial. A current
+        // triage, if present, must first pass the resolver's base-move rule.
+        const t = e.blocks.length ? e.current : await triageSuite(fresh, s.tip, out);
+        if (t || e.blocks.length) {
+          const outcome = resolveTriage(fresh, s, t, true);
+          if (outcome.failure) return stopped(outcome.failure);
+          if (outcome.again) continue;
+          suiteStop = outcome.stop;
         }
       }
       const checksOnly = !suiteStop && s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget');
@@ -587,13 +608,10 @@ async function cmdDrive(ctx, o) {
           if (!c.pass) {
             const t = await triageSuite(fresh, s.tip, out);
             if (t) {
-              if (git(fresh.record.repo, ['rev-parse', `refs/heads/${fresh.record.base}`]) !== t.baseHead) continue;
-              const e = suiteEvidence(fresh, s.tip);
-              if (e.blocks.length) return stopped(`suite-blocked: ${blockedText(e, fresh.record)}`);
-              const text = triageText(t, fresh.record);
-              if (repeatsSuiteRepair(fresh, t)) continue;
-              const why = repair(fresh, s, { lead: text });
-              if (why) return stopped(why);
+              const outcome = resolveTriage(fresh, s, t);
+              if (outcome.failure) return stopped(outcome.failure);
+              // A repeat is re-derived at the top of the next step, including
+              // after a crash, and enters the shared suite-red Lead handling.
               continue;
             }
             // Failing checks go back to the builder before any review is spent.
