@@ -431,8 +431,9 @@ async function cmdDrive(ctx, o) {
     return !(e?.outcome === 'completed' && e.reportVerdict === 'DONE');
   };
   const NO_PROGRESS = 'the last repair made no new commit, review, check result or owner decision, and did not report DONE; diagnose or replan';
-  // All triage entry points share this ordered outcome path. Only the caller's
-  // budget wording differs; startBuild retains the ordinary build-budget guard.
+  // All triage entry points share the base-move, block and repeat rules.
+  // Otherwise the main path keeps its checksOnly / SEND-BACK Lead handling;
+  // a stopped-build REVIEW authorises a checks repair carrying the triage text.
   const resolveTriage = (c, s, t, main = false) => {
     if (t && git(c.record.repo, ['rev-parse', `refs/heads/${c.record.base}`]) !== t.baseHead) return { again: true };
     const e = suiteEvidence(c, s.tip);
@@ -440,7 +441,10 @@ async function cmdDrive(ctx, o) {
     const text = triageText(t, c.record);
     out(text);
     if (repeatsSuiteRepair(c, t)) return { stop: { kind: 'suite-red', run: s.tip, output: text } };
-    if (main && s.next.startsWith('repair budget')) return { failure: `repair budget exhausted\n${text}` };
+    if (main) {
+      if (s.next.startsWith('repair budget')) return { failure: `repair budget exhausted\n${text}` };
+      return {}; // Preserve the main caller's ordinary repair or Lead stop.
+    }
     if (repairStalled(c, s)) return { failure: NO_PROGRESS };
     const why = repair(c, s, { lead: text });
     return why ? { failure: why } : { again: true };
@@ -564,7 +568,7 @@ async function cmdDrive(ctx, o) {
         // triage, if present, must first pass the resolver's base-move rule.
         const t = e.blocks.length ? e.current : await triageSuite(fresh, s.tip, out);
         if (t || e.blocks.length) {
-          const outcome = resolveTriage(fresh, s, t, true);
+          const outcome = resolveTriage(fresh, s, t, !repeated && !carriedReview);
           if (outcome.failure) return stopped(outcome.failure);
           if (outcome.again) continue;
           suiteStop = outcome.stop;
