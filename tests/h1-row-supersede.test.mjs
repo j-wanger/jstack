@@ -388,7 +388,7 @@ test('6. re-gate a flake: jstack gate on a base-gated, never-built task re-runs 
   assert.ok(recs.includes(path.basename(String(c[0].record))) && !x.suiteRed('t1', path.basename(c[0].record)), `the clear names the green record of the re-gate: ${JSON.stringify(c[0])}`);
   assert.deepEqual(readFileSync(firstLogPath), firstLog, 'a later gate run overwrote the log of the first red run');
   // A later red gate after the clear is the latest event again: status follows it; a green one clears it.
-  suite.setFails(4);
+  suite.setFails(5);
   const red2 = f.nana('gate', 't1');
   assert.equal(red2.code, 1, `a red gate after the clear stops: ${red2.all}`);
   assert.equal(x.statusOf('t1').state, 'base-gate', 'a red gate after a clear: base-gate again');
