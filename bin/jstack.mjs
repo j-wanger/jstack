@@ -456,7 +456,7 @@ async function cmdDrive(ctx, o) {
     if (lastRun && launched.has(lastRun.name) && reviewNotStarted(lastRun)) {
       return stopped(`${describeNotStarted(lastRun)}. Nothing was reviewed; it does not count toward the review budget or the two-failure stop. Fix the cause, then retry with \`jstack drive ${s.task}\``);
     }
-    out(`drive: ${s.state} — ${s.state === 'changes-requested' && s.next.startsWith('repair budget') ? 'diagnosing failed checks before budget stop' : s.next}`);
+    out(`drive: ${s.state} — ${s.next}`);
     let mergeLocked = false;
     try {
       const held = heldSuite(fresh, s.tip, s.baseHead);
