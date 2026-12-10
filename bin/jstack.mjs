@@ -7,7 +7,7 @@ import { NAME, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHo
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, passed, redSuite, runChecks } from '../lib/checks.mjs';
-import { captureHarmInputs, hasBaseCases, harmFiles, harmKey, harmProblems, runHarms, validateHarmStart } from '../lib/harm.mjs';
+import { baseRuleText, captureHarmInputs, changedBaseText, hasBaseCases, harmFiles, harmKey, harmProblems, offendsAtBase, runChangedAtBase, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
@@ -15,7 +15,7 @@ import { buildInfraCause } from '../lib/build-class.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, heldSuite, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteHoldText } from '../lib/lead.mjs';
 import { playbookRecord } from '../lib/playbooks.mjs';
-import { report, formatReport } from '../lib/report.mjs';
+import { report, ownerReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
 import { recordClaim } from '../lib/claims.mjs';
 import { runAgent } from '../lib/agent.mjs';
@@ -64,7 +64,8 @@ const USAGE = `usage: jstack <command> [options]
   answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
   claim <task> --outcome O<n> --cite <path> "<claim>"
                               record an outcome claim citing a file inside this task's records
-  report <task> [--json]      facts for the owner's report, from records
+  report <task> [--json]      owner report: five lines and the SUMMARY path, relayed verbatim
+                              (--json: the full facts from records)
   status <task> [--json]      evidence-derived state and the next action
   wait <task> [--timeout-secs N]
   cancel <task>               stop the task's active run (its process group only); work is kept
@@ -317,12 +318,12 @@ function gateRecord({ record, paths }) {
  * the worktree is still clean at baseRev and the check list, check environment and outside check
  * files are the same.
  */
-async function baseGate(ctx, { gate = false, fresh = false } = {}) {
+async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
   const { record, paths } = ctx;
   if (!record.playbook && !gate && !hasBaseCases(record)) return null;
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
-  const r = reused ?? await runChecks(ctx, { fresh, via: gate ? 'gate' : 'drive' });
+  const r = reused ?? await runChecks(ctx, { fresh, via: gate ? 'gate' : 'drive', repeat });
   const entries = taskChecks(record);
   const harms = reused?.harms ?? await runHarms(ctx);
   for (const x of [...harms.results, ...(harms.acceptResults ?? [])]) {
@@ -354,12 +355,9 @@ async function baseGate(ctx, { gate = false, fresh = false } = {}) {
   const ok = (x) => x.exit === 0 && !x.timedOut;
   const suite = r.results.filter((x, i) => entries[i].role === 'suite');
   const name = record.playbook.name;
-  const offending = r.results.filter((x, i) => entries[i].role === 'done' && (name === 'refactor' ? !ok(x) : ok(x)));
+  const offending = r.results.filter((x, i) => entries[i].role === 'done' && offendsAtBase(name, x));
   let why = null;
-  if (offending.length) why = offending.map((x) => {
-    if (name === 'refactor') return `the pin \`${x.command}\` fails at base; a refactor needs a green pin first (write it as its own task)`;
-    return name === 'bug-fix' ? `the repro \`${x.command}\` passes at base: the bug does not reproduce, so nothing is built` : `the done check \`${x.command}\` already passes at base, so it proves nothing; rewrite it`;
-  }).join('; ');
+  if (offending.length) why = offending.map((x) => changedBaseText(ctx, x.command) ?? baseRuleText(name, x.command)).join('; ');
   const red = suite.filter((x) => !ok(x));
   if (!why && red.length) why = `the base is already red: ${red.map((x) => `\`${x.command}\``).join(', ')} fail before any change; fix the base or drop the check`;
   if (why) event(paths, 'base-gate', { playbook: name, revision: record.baseRev, reason: why });
@@ -393,6 +391,7 @@ async function cmdDrive(ctx, o) {
   // read-only Lead and carries out its call. Failed checks go straight back to the builder.
   const deadline = o['timeout-secs'] ? Date.now() + Number(o['timeout-secs']) * 1000 : 0;
   const land = !o['no-land'];
+  const again = `jstack drive ${ctx.project}/${ctx.task}${o['no-land'] ? ' --no-land' : ''}${o['timeout-secs'] ? ` --timeout-secs ${o['timeout-secs']}` : ''}`;
   // Repair guard. Progress is not only a new commit: a new completed review or check record at the
   // tip, or a new owner decision, also counts, and so does a repair build that reported DONE (it may
   // have gathered evidence only). A repair at the same tip with nothing new since the last repair
@@ -432,7 +431,7 @@ async function cmdDrive(ctx, o) {
     const atTip = listRuns(c.paths).filter((r) => r.name.endsWith('review') && r.end && !reviewNotStarted(r) && (r.end.revision ?? r.run?.revision) === tip);
     const last2 = atTip.slice(-2);
     if (last2.length === 2 && last2.every((r) => r.end.outcome !== 'completed') && last2.some((r) => launched.has(r.name))) {
-      throw new Error(`review did not complete twice in a row at ${tip.slice(0, 12)}; see ${last2[1].name}; drive again for one fresh review: \`jstack drive ${c.project}/${c.task}\``);
+      throw new Error(`review did not complete twice in a row at ${tip.slice(0, 12)}; see ${last2[1].name}; drive again for one fresh review: \`${again}\``);
     }
     const run = startReview(c, opts);
     launched.add(run.runName);
@@ -448,13 +447,13 @@ async function cmdDrive(ctx, o) {
       const ended = runs.find((r) => r.name === name);
       if (!ended?.end) continue;
       pending.delete(name);
-      if (ended.end.outcome === 'cancelled') return stopped(`${name} was cancelled; drive again to continue: \`jstack drive ${s.task}\``);
+      if (ended.end.outcome === 'cancelled') return stopped(`${name} was cancelled; drive again to continue: \`${again}\``);
       const cause = name.endsWith('build') ? buildInfraCause(ended) : null;
-      if (cause) return stopped(`build ${name} ${cause}; drive again to re-run it (counts against the build cap): \`jstack drive ${s.task}\``);
+      if (cause) return stopped(`build ${name} ${cause}; drive again to re-run it (counts against the build cap): \`${again}\``);
     }
     const lastRun = runs.at(-1);
     if (lastRun && launched.has(lastRun.name) && reviewNotStarted(lastRun)) {
-      return stopped(`${describeNotStarted(lastRun)}. Nothing was reviewed; it does not count toward the review budget or the two-failure stop. Fix the cause, then retry with \`jstack drive ${s.task}\``);
+      return stopped(`${describeNotStarted(lastRun)}. Nothing was reviewed; it does not count toward the review budget or the two-failure stop. Fix the cause, then retry with \`${again}\``);
     }
     out(`drive: ${s.state} — ${s.next}`);
     let mergeLocked = false;
@@ -477,6 +476,13 @@ async function cmdDrive(ctx, o) {
         const last = listRuns(fresh.paths).filter((r) => r.name.endsWith('build')).at(-1);
         if (last && buildInfraCause(last)) { build(fresh, { rerun: last.name }); continue; }
       }
+      // Wait for active runs first; judge changed done checks before any review, repair or merge.
+      if (!s.activeRun && !['ready-to-build', 'base-gate', 'integrated', 'interrupted', 'uncommitted', 'broken'].includes(s.state)) {
+        let why;
+        try { why = await runChangedAtBase(fresh, { again, out }); }
+        catch (error) { return stopped(error.message.includes(again) ? error.message : `${error.message}; fix the cause, then \`${again}\``); }
+        if (why) return stopped(why);
+      }
       if (s.tip && !s.activeRun) {
         const problems = reviewEvidenceProblems(fresh, s.tip);
         if (problems.length) return stopped(problems.join('; '));
@@ -492,12 +498,12 @@ async function cmdDrive(ctx, o) {
         mergeLocked = true;
       }
       if (s.state === 'ready-to-build') {
-        const gate = await baseGate(fresh);
+        const gate = await baseGate(fresh, { repeat: again });
         if (gate) return stopped(/^base checks could not run cleanly: /.test(gate) ? gate : `${gate}. ${baseGateNext(fresh.record, gate)}`);
         build(fresh); continue;
       }
       if (s.state === 'ready-for-review') {
-        if (!s.acceptance?.checks) { const r = await runChecks(fresh, { via: 'drive' }); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
+        if (!s.acceptance?.checks) { const r = await runChecks(fresh, { via: 'drive', repeat: again }); out(`drive: checks ${r.pass ? 'pass' : 'FAIL'} at ${r.revision.slice(0, 12)}`); continue; }
         // Pre-review stop: before the first review, a fresh Lead reads the diff and writes questions
         // for the reviewer about the mechanisms the builder chose. Only when the brief has a Threat
         // model to tie them to. A first review reached through a Lead REVIEW at builder-stopped
@@ -564,7 +570,7 @@ async function cmdDrive(ctx, o) {
           if (stop.kind === 'suite-red') return stopped(`REVIEW cannot change a red suite check at ${s.tip.slice(0, 12)}; the Lead must BUILD, PARK or STOP. Drive again for a fresh Lead call`);
           if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
           let c = s.acceptance?.checks ? readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
-          if (!c) { c = await runChecks(fresh, { via: 'drive' }); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
+          if (!c) { c = await runChecks(fresh, { via: 'drive', repeat: again }); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
             // A red suite check is re-derived at the next step as the suite-red Lead stop.
             if (redSuite(fresh, s.tip)) continue;
@@ -598,9 +604,9 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'accepted' && land) { const r = integrate(fresh); out(`drive: landed ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
     } catch (error) {
-      if (error.code === 'BASE_MOVED') return stopped(`${fresh.record.base} moved during land to ${error.baseHeadNow}; nothing landed; drive again (\`jstack drive ${s.task}\`)`);
+      if (error.code === 'BASE_MOVED') return stopped(`${fresh.record.base} moved during land to ${error.baseHeadNow}; nothing landed; drive again (\`${again}\`)`);
       return stopped(error.keptImageOriginal
-        ? `${error.message}; restore the kept original, then continue: \`jstack drive ${s.task}\``
+        ? `${error.message}; restore the kept original, then continue: \`${again}\``
         : error.message);
     } finally {
       if (mergeLocked) releaseLock(fresh.paths, 'base-merge');
@@ -716,7 +722,7 @@ async function main() {
       const ctx = ctxOf(o._[0]);
       const summary = publishSummary(ctx, false);
       const r = report(ctx);
-      return out(o.json ? JSON.stringify({ ...r, summary }, null, 2) : `${formatReport(r)}\n  summary: ${summary ?? 'not written (see warning)'}`);
+      return out(o.json ? JSON.stringify({ ...r, summary }, null, 2) : ownerReport(r, summary));
     }
     case 'trace': {
       const [sub, ...rest] = argv;

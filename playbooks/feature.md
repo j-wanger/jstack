@@ -79,7 +79,6 @@ When a done check fails and someone proposes to change it (builder, reviewer, Le
 - Keep the check independent by default. Offer a change that keeps it so: a different tolerance, a smaller or corrected fixture, or the check unchanged with the gap explained. Loosening is one option, not the default.
 - A change that adds shared code goes ahead only if the owner is told in plain words which independence is lost, for example: "the check would then match records the way the app does, so a wrong match in the app would pass it".
 - Show the measured margin: the check's values at the tip against its limit.
-- The Front runs the changed check at the base in a throwaway copy (`git archive`). If it passes there too, it no longer proves the goal; say so, and it needs the owner's OK in those words.
 - With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
 
 ## Defaults

@@ -61,7 +61,7 @@ When a pin fails and someone proposes to change it (builder, reviewer, Lead or F
 > Count against the source of record, never through the join or mapping the change itself uses.
 
 - Changing a pin is level A. The Lead PARKs it with this section's facts; the Front takes it to the owner. Neither approves it.
-- A changed pin must still pass at the base and must not import the code it pins. The Front runs it at the base in a throwaway copy (`git archive`) and diffs its imports against the files the refactor moves; where no import diff is possible, list them by hand, and the reviewer checks the list.
+- A changed pin must not import the code it pins. The Front diffs its imports against the files the refactor moves; where no import diff is possible, list them by hand, and the reviewer checks the list.
 - Keep the pin as it is by default: a failing pin means behaviour changed. Offer the pin unchanged with the difference explained before any edit to it.
 - With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
 

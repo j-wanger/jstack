@@ -74,7 +74,6 @@ Once the first build has started, when a repro fails for the wrong reason, or st
 - Changing a repro is level A. The Lead PARKs it with this section's facts; the Front takes it to the owner. Neither approves it.
 - The proposal lists what the changed repro would share with the fix: imports, helpers, intermediate files, joins. The Front diffs the repro's imports against the files the fix touches; where no import diff is possible, list them by hand, and the reviewer checks the list.
 - Keep the repro independent by default: a corrected input, or the repro unchanged with the gap explained. Loosening is one option, not the default.
-- The Front runs the changed repro at the base in a throwaway copy (`git archive`). If it passes there, it no longer shows the bug; say so, and it needs the owner's OK in those words.
 - With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
 
 ## Defaults
