@@ -12,9 +12,19 @@ const sources = ['lib', 'bin'].flatMap((d) => readdirSync(path.join(ROOT, d)).fi
 /** The property names of the object literal that starts at text[open] ('{'): top-level `KEY:` and shorthand `KEY`. */
 function propertyNames(text, open) {
   const segments = [''];
-  let depth = 0;
+  let depth = 0, prev = '';
   for (let i = open; i < text.length; i++) {
     const c = text[i];
+    // A slash after an operator or opener starts a regex literal: skip it, so a // inside it is not a comment.
+    if (c === '/' && text[i + 1] !== '/' && text[i + 1] !== '*' && /[(,=:[!&|?{};]/.test(prev)) {
+      for (let cls = false, j = i + 1; j < text.length; j++) {
+        if (text[j] === '\\') { j++; continue; }
+        if (text[j] === '[') cls = true; else if (text[j] === ']') cls = false; else if (text[j] === '/' && !cls) { i = j; break; }
+      }
+      prev = ')';
+      continue;
+    }
+    if (!/\s/.test(c)) prev = c;
     if (c === '/' && text[i + 1] === '/') {
       for (i += 2; i < text.length && text[i] !== '\n'; i++);
       continue;
