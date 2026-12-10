@@ -12,7 +12,7 @@ import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, raiseCap, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { buildInfraCause } from '../lib/build-class.mjs';
-import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
+import { HARMS, addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, heldSuite, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteHoldText } from '../lib/lead.mjs';
 import { playbookConfig, playbookNames, playbookRecord } from '../lib/playbooks.mjs';
 import { report, ownerReport } from '../lib/report.mjs';
@@ -514,7 +514,7 @@ async function cmdDrive(ctx, o) {
         // goes through the stop branch below and gets no pre-review questions; that is accepted.
         // mergeLocked is never set on this path (only in base-moved).
         const firstRound = !listRuns(fresh.paths).some((r) => r.name.endsWith('review') && r.end?.outcome === 'completed');
-        if (firstRound && /^##\s*Threat model/mi.test(readFileSync(fresh.paths.brief, 'utf8'))) {
+        if (firstRound && HARMS.test(readFileSync(fresh.paths.brief, 'utf8'))) {
           const standing = standingCall(fresh.paths, s.tip, 'pre-review', s.baseHead);
           if (standing) {
             stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then \`${again}\``);

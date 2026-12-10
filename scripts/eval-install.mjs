@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-// Eval install for the ablation (DESIGN.md section 4): every tracked file except tests/ and docs/,
-// with every comment character in lib/*.mjs and bin/*.mjs replaced by a space (comments are a text
-// channel). Positions are kept, so a crash in an eval install points at the same line and column.
-// usage: node scripts/eval-install.mjs <dest>   (dest must not exist or be empty)
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
 
-/** Source with every comment character replaced by a space (line ends kept); strings, templates and regex literals untouched. */
 function blankComments(src) {
   const out = src.split('');
   let i = 0;
@@ -35,8 +30,6 @@ function blankComments(src) {
     for (i++; /[a-z]/.test(src[i] ?? ''); i++);
   };
   function code(inBrace) {
-    // Lexical goals, not just the previous character: a control head and a
-    // statement block may be followed by a regex, unlike a call or an object.
     const contexts = [];
     let prev = inBrace ? '=' : '', expression = true, pendingFunction = null;
     while (i < src.length) {
@@ -102,13 +95,19 @@ function main(dest) {
     const to = path.join(dest, rel);
     mkdirSync(path.dirname(to), { recursive: true });
     const text = readFileSync(from);
-    writeFileSync(to, /^(lib|bin)\/[^/]+\.mjs$/.test(rel) ? blankComments(text.toString('utf8')) : text);
+    const blanked = /^(lib|bin)\/[^/]+\.mjs$/.test(rel);
+    writeFileSync(to, blanked ? blankComments(text.toString('utf8')) : text);
     chmodSync(to, statSync(from).mode & 0o7777);
+    if (blanked) {
+      const check = spawnSync(process.execPath, ['--check', to], { encoding: 'utf8' });
+      if (check.status !== 0) {
+        const reason = check.error?.message ?? check.stderr.split('\n').find((line) => /Error:/.test(line)) ?? 'syntax check failed';
+        throw new Error(`eval-install: ${rel} does not parse after comment blanking: ${reason.replace(/[\r\n]+/g, ' ')}`);
+      }
+    }
   }
   process.stdout.write(`eval-install: ${files.length} files -> ${dest}\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  try { main(process.argv[2] && path.resolve(process.argv[2])); }
-  catch (error) { process.stderr.write(`${error.message}\n`); process.exit(1); }
-}
+try { main(process.argv[2] && path.resolve(process.argv[2])); }
+catch (error) { process.stderr.write(`${error.message}\n`); process.exit(1); }
