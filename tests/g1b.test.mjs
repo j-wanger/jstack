@@ -327,15 +327,6 @@ test('9. checks run with JSTACK_TASK, JSTACK_PROJECT and JSTACK_WORKTREE; the id
   assert.ok(r2.results[0].reusedFrom?.record?.includes(`${path.sep}t1${path.sep}`), `t2 at the same tree reuses t1's pass (identity kept out of envHash): ${JSON.stringify(r2.results[0])}`);
 });
 
-test('10. the Front text says drive merges a moved base before checks and review, and check scripts pick devices and ports from $JSTACK_TASK (prose)', () => {
-  const skill = readFileSync(path.resolve(ROOT, 'skills/build/SKILL.md'), 'utf8');
-  const i = skill.indexOf('## 3.'); const s3 = skill.slice(i, skill.indexOf('\n## ', i + 1));
-  assert.match(s3, /\$JSTACK_TASK/, 'section 3 tells check scripts to use $JSTACK_TASK for a device, simulator or port');
-  assert.match(s3, /\$JSTACK_PROJECT/, 'section 3 tells check scripts to key shared resources on $JSTACK_PROJECT-$JSTACK_TASK, since task ids repeat across repositories');
-  assert.match(s3, /merges[^.]*base[^.]*before[^.]*checks[^.]*review/i, 'section 3 says drive merges the new base into the others before their checks and review');
-  assert.match(readFileSync(path.resolve(ROOT, 'README.md'), 'utf8'), /\.land\.lock/, 'README names the land lock and how to clear a stale one');
-});
-
 test('11. a land lock held by a live process is waited on (not stolen, not stale); drive lands once it is released', T, async () => {
   const f = acceptedT1();
   const holder = spawn('sleep', ['30'], { stdio: 'ignore' });

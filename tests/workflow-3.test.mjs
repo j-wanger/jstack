@@ -20,17 +20,14 @@ test('pre-review: with a Threat model, a fresh Lead reads the diff and its quest
   const prompt = readFileSync(path.join(f.taskDir, 'runs', '002-review', 'review-prompt.md'), 'utf8');
   assert.match(prompt, /Questions from the Lead/);
   assert.match(prompt, /Q1:/);
-  // Probes use off-fixture inputs (real records, a varied env and session) and a negative case.
   assert.ok(prompt.includes(`under \`${path.join(f.root, 'records')}\``), 'the reviewer is pointed at the real records root');
-  assert.match(prompt, /a different environment and session/);
-  assert.match(prompt, /at least one negative case: a realistic input the change must not alter/);
+  const reviewer = readFileSync(new URL('../prompts/reviewer.md', import.meta.url), 'utf8');
+  for (const line of reviewer.split('\n').filter((line) => !/\{\{\w+\}\}/.test(line))) {
+    assert.ok(prompt.includes(line), `reviewer template line reaches the agent: ${line}`);
+  }
   const args = lead[0].args;
   const system = readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
-  assert.match(system, /tie it to a realistic, off-fixture input/);
-  assert.match(system, /For each FIX, also name at least one negative case/);
-  // A negative case is an input; a frozen output over a set the fix changes cost a build in run 5 (J2-03).
-  assert.match(system, /A negative case is an input, not an output/);
-  assert.match(system, /do not freeze an output computed over a set the fix changes/);
+  assert.equal(system, readFileSync(new URL('../prompts/lead.md', import.meta.url), 'utf8'));
   assert.equal(f.status().state, 'integrated');
   const rep = JSON.parse(f.nana('report', 't1', '--json').out);
   assert.equal(rep.lead.preReview, 1);

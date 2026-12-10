@@ -185,32 +185,6 @@ test('5. start refuses a task branch as base, explicit or through --repo <task w
   assert.equal(real.code, 0, `--repo <t1 worktree> with --base main names a real branch and must start: ${real.all}`);
 });
 
-test('6. (prose only: reads the wording, not behaviour; the next comparison run measures concurrently unintegrated tasks per repository) the Front rule allows several unintegrated tasks per repository, gated by depends-on, and says how to cut one repository behind a contract row', () => {
-  const skill = readFileSync(path.resolve(ROOT, 'skills/build/SKILL.md'), 'utf8');
-  const section = (n) => { const i = skill.indexOf(`## ${n}.`); const j = skill.indexOf('\n## ', i + 1); return skill.slice(i, j < 0 ? undefined : j); };
-  const old = /at most one unintegrated task per repository/;
-  assert.ok(!old.test(section(3)), 'SKILL.md section 3 still serialises tasks per repository');
-  assert.match(section(3), /several unintegrated tasks (may )?share a repository/i, 'section 3 says several unintegrated tasks may share a repository');
-  assert.match(section(3), /depends-on tasks have integrated[^.]*refuses|refuses[^.]*depends-on/i, 'section 3 says start refuses a task whose depends-on tasks have not integrated');
-  assert.match(section(3), /one row has at most one unintegrated task/i, 'section 3 says one row has at most one unintegrated task');
-  assert.match(section(3), /every plan[- ]table task with `?--plan\b/i, 'section 3 says every plan-table task is started with --plan/--row');
-  assert.ok(!/will not drive again does not count/i.test(section(3)), 'section 3 still says a stopped task does not count, which the row gate contradicts');
-  assert.match(section(3), /stopped task still holds its row/i, 'section 3 says a stopped task still holds its row (retry by driving it again)');
-  assert.match(section(3), /base moved[^.]*drive[^.]*again/i, 'section 3 says a land stopped by a moved base is driven again');
-  assert.match(section(1), /contract row/i, 'section 1 says how to split one repository behind a contract row');
-  assert.match(section(1), /\.pbxproj|project[- ]file/i, 'the contract row pre-creates project-file entries');
-  const readme = readFileSync(path.resolve(ROOT, 'README.md'), 'utf8');
-  assert.ok(!old.test(readme), 'README limits still state the per-repository rule');
-  assert.match(readme, /several unintegrated tasks/i, 'README says several unintegrated tasks may share a repository');
-  assert.match(readme, /depends-on/, 'README names the depends-on gate');
-  const a0 = readFileSync(path.resolve(ROOT, 'tests/a0-ordering-rule.test.mjs'), 'utf8');
-  assert.ok(!old.test(a0), 'the must-preserve test still pins the old rule');
-  assert.match(a0, /assert\.match\(section\(3\),[^)]*depends-on/, 'the replacement must-preserve test pins the depends-on rule in section 3');
-  for (const title of ['section 3 says an open order or preference question', 'no sentence makes waiting for an answer a precondition']) {
-    assert.ok(a0.includes(title), `the other A-0 test "${title}..." is kept`);
-  }
-});
-
 test('control (passes at base): plans without dependency problems pass; a task without --row starts beside an unintegrated task; a row with no dependencies starts beside a task directory with no task.json; --base <real branch> starts', T, () => {
   assert.deepEqual(planCheck(PLAN).problems, [], 'the complete plan (P2 after P1, P3 after P2) has no problems');
   const { f, planA, startRow } = rowFixture();

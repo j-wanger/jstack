@@ -6,8 +6,6 @@ disable-model-invocation: true
 
 # /correct
 
-Adapted from pstack `skills/correct` (v0.15.50, MIT, Lauren Tan). Changed: fixes that are code ship through `/build`.
-
 The owner keeps correcting agents in this repo for the same mistakes. Change the repo so the next agent can't make them.
 
 Assume every contributor is an agent that sees only the files it opened, copies the nearest example, and takes the shortest path that compiles. Design the repo so a change that looks right from one file is right for the whole repo.

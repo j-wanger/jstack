@@ -55,9 +55,9 @@ test('a feature Lead sees the Check changes rule word for word, without the Fron
   const f = fixture(['build-bug', 'review-sendback', 'build-fix', 'review-land'], { lead: ['build'], extra: ['--playbook', 'feature'] });
   f.nana('drive', 't1');
   const [call] = f.leadCalls();
-  const rule = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## )/m)[0].trim();
+  const rule = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## |(?![\s\S]))/m)[0].trim();
   assert.ok(call.prompt.includes(rule), 'the whole section reaches the Lead verbatim');
-  assert.match(call.prompt, /> Count against the source of record, never through the join or mapping the change itself uses\./);
+  assert.ok(call.prompt.includes(rule.split('\n').find((line) => line.startsWith('> '))));
   assert.doesNotMatch(call.prompt, /## Front steps/);
 });
 
@@ -65,7 +65,7 @@ test('a bug-fix Lead sees its Check changes rule word for word', T, () => {
   const f = fixture(['build-bug', 'review-sendback', 'build-fix', 'review-land'], { lead: ['build'], extra: ['--playbook', 'bug-fix'] });
   f.nana('drive', 't1');
   const [call] = f.leadCalls();
-  const rule = readFileSync(new URL('../playbooks/bug-fix.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## )/m)[0].trim();
+  const rule = readFileSync(new URL('../playbooks/bug-fix.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## |(?![\s\S]))/m)[0].trim();
   assert.ok(call.prompt.includes(rule), 'the whole section reaches the Lead verbatim');
 });
 
@@ -73,10 +73,11 @@ test('the builder and the reviewer see the oracle line a check change must keep'
   const f = fixture(['build-ok', 'review-land'], { extra: ['--playbook', 'feature'] });
   f.nana('drive', 't1');
   const find = (dir, name) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(dir, e.name), name) : e.name === name ? [path.join(dir, e.name)] : []));
-  const oracle = /> Count against the source of record, never through the join or mapping the change itself uses\./;
+  const rule = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## |(?![\s\S]))/m)[0].trim();
+  const oracle = rule.split('\n').find((line) => line.startsWith('> '));
   const [preamble] = find(f.taskDir, 'builder-preamble.md');
-  assert.match(readFileSync(preamble, 'utf8'), /## Check changes\n[\s\S]*Changing a done check is level A/);
-  assert.match(readFileSync(preamble, 'utf8'), oracle);
+  assert.ok(readFileSync(preamble, 'utf8').includes(rule), 'the whole section reaches the builder verbatim');
+  assert.ok(readFileSync(preamble, 'utf8').includes(oracle));
   const [review] = find(f.taskDir, 'review-prompt.md');
-  assert.match(readFileSync(review, 'utf8'), oracle);
+  assert.ok(readFileSync(review, 'utf8').includes(oracle));
 });

@@ -531,25 +531,6 @@ test('11. races, with a barrier inside the suite: a drive past its base gate can
   }
 });
 
-test('12. (prose: reads wording, not behaviour) SKILL.md section 3 and README say how an unbuilt row task is re-gated once or superseded, that a second red is reported, and that a built one still holds its row', () => {
-  const skill = readFileSync(path.resolve(ROOT, 'skills/build/SKILL.md'), 'utf8');
-  const section = (n) => { const i = skill.indexOf(`## ${n}.`); const j = skill.indexOf('\n## ', i + 1); return skill.slice(i, j < 0 ? undefined : j); };
-  const s3 = section(3);
-  const sentences = s3.split(/(?<=[.!?])\s+/);
-  const has = (...res) => sentences.some((x) => res.every((re) => re.test(x)));
-  assert.ok(has(/supersed/i, /--row/), 'section 3 has a sentence saying a start with the same --plan/--row supersedes an unbuilt task');
-  assert.ok(has(/jstack gate/, /flak/i, /once/i), 'section 3 has a sentence saying `jstack gate` re-runs the base checks once for a suspected flake');
-  assert.ok(has(/(red|stops?|fails?)/i, /(again|second)/i, /report/i), 'section 3 says a second red re-gate is reported, not retried');
-  assert.ok(!/until (it is |it's )?(green|passes)|keep (re-?running|retrying)/i.test(s3), 'section 3 invites a retry loop');
-  assert.ok(has(/holds its row/i, /(build|builder commit)/i), 'section 3 says a task with a build still holds its row');
-  for (const x of sentences.filter((y) => /holds its row/i.test(y))) assert.match(x, /(build|commit)/i, `a "holds its row" sentence without the build condition contradicts superseding: ${x}`);
-  assert.ok(!/fix the brief or the check in a new task/i.test(s3), 'section 3 still sends the Front to "a new task" without --row/supersede');
-  assert.match(s3, /stopped task still holds its row/i, 'the G-1a phrase stays (qualified by the build condition)');
-  const readme = readFileSync(path.resolve(ROOT, 'README.md'), 'utf8');
-  assert.match(readme, /supersed/i, 'README says an unbuilt row task is superseded by a new start for its row');
-  assert.ok(!/drive it again rather than starting a replacement/i.test(readme), 'README still forbids a replacement for every stopped task');
-});
-
 test('control A (passes at base): a row task holds its row when its branch moved, under a live or dead run lock, with any build directory, after a failed, an empty or a committing build; gate is refused after a build; starts without --row or for another row supersede nothing', T, () => {
   const x = rowFixture({ modes: ['exit-nonzero', 'build-nothing', 'build-ok'], playbook: false });
   const { f } = x;

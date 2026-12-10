@@ -20,7 +20,7 @@ Run it with the Bash tool in the background and pass `--out`; read the file when
 
 ## Seat mapping
 
-`pi --list-models` shows what is reachable. On this machine: `openai-codex` (gpt-6.1-sol, gpt-6-astra, gpt-6-luna, gpt-6-sol, gpt-5.6-*), `anthropic`, `local`. There is no Gemini provider.
+`pi --list-models` shows what is reachable.
 
 | pstack asks for | Run |
 | --- | --- |

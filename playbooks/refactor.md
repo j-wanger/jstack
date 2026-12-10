@@ -2,14 +2,12 @@
 
 The Lead owns the contract during the run: the structure changes, the behaviour does not. A refactor that reveals a missing feature or a real bug splits that out as its own /build.
 
-Adapted from pstack `poteto-mode/playbooks/refactoring.md` (v0.15.50, MIT, Lauren Tan). Dropped: architect/figure-it-out routing, subagent delegation, the PR step.
-
 ## Front steps
 
 1. Restate the target structure and why in one line, quoting the owner's words. Echo it and go on.
 2. Name the behaviour contract: what callers observe that must not change, and the pin that captures it (an existing suite, a characterization test, a snapshot, or an equivalence script). Type check and lint are not a pin.
 3. Name the target shape: module layout, types, call graph as if built today.
-4. Fill the template. Declare each pin as a done check with repeatable `--done "<cmd>"`, and the suite with `--check`. Every pin must exist and pass at the base; drive refuses to build otherwise. Without `--done`, the first `--check` remains the pin. Pass `--trace <dir>` or `--no-data "<why>"` to `jstack start`; a refactor whose only output claim is "unchanged" has an empty trace. An area with no pin gets its characterization test as its own task first (a feature whose done check is "the pin exists and passes").
+4. Fill the template. Declare each pin as a done check with repeatable `--done "<cmd>"`, and the suite with `--check`. Pass `--trace <dir>` or `--no-data "<why>"` to `jstack start`; a refactor whose only output claim is "unchanged" has an empty trace. An area with no pin gets its characterization test as its own task first (a feature whose done check is "the pin exists and passes").
 
 ## Brief template
 
@@ -64,7 +62,3 @@ When a pin fails and someone proposes to change it (builder, reviewer, Lead or F
 - A changed pin must not import the code it pins. The Front diffs its imports against the files the refactor moves; where no import diff is possible, list them by hand, and the reviewer checks the list.
 - Keep the pin as it is by default: a failing pin means behaviour changed. Offer the pin unchanged with the difference explained before any edit to it.
 - With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
-
-## Defaults
-
-Builds 8, reviews 4. The owner's request overrides.

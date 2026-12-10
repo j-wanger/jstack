@@ -2,19 +2,12 @@
 
 The Lead owns what ships in response to findings. Every shipped line traces to runtime evidence. A belt-and-suspenders guard that "might help" is a hypothesis, not a fix, and it does not ship.
 
-Adapted from pstack `poteto-mode/playbooks/bug-fix.md` (v0.15.50, MIT, Lauren Tan), with nana-pi's base-reproduction rule. Dropped: delegation steps (drive launches the builder), the PR step.
-
 ## Front steps
 
 1. Restate the bug and its done check in one line, quoting the owner's words. Echo it and go on; do not wait.
 2. Write the done check as a command that fails while the bug is present: the repro.
-3. Fill the template, `jstack start ... (--trace <dir> | --no-data "<why>") --playbook bug-fix --done "<repro>" [--done "<another repro>"] --check "<suite>"`. Each related fix gets a repro; without `--done`, the first `--check` remains the repro.
-4. Drive runs the checks at the base before the first build and stops if any repro passes there (the bug does not reproduce: report that, build nothing) or the suite is already red. Each repro must fail for its bug's reason: a missing file or command also fails, so read the base check log.
-
-5. Before any build, write each harm case from a harm the brief names. Use `--harm "<done command> <known-bad output>"` (repeatable): the same judge on an output the Front made without app code. Expected answers come from the owner, a named public source, a hand count or a tool the change does not use, never the builder, the code under test or a model the change uses. Examples: the inside of an edge, the wrong normalisation of a bracket, a sensor-clipped frame whose display copy is not clipped, a label that says measured on a heuristic. Run `jstack gate` and read each harm exit and tail: exit 0 stops the task; an unrelated failure is not proof. Pin indirect inputs with `--pin`. If no harm case applies, declare `--no-harm "<why>"` instead; SUMMARY keeps that reason under what is still risky.
-
-   Use a known-bad set plus a legitimate alternative: repeat `--accept "<done command> <good input>"` for alternatives the judge must accept (exit 0). Gate and drive run these after harm cases at base; a rejection stops the task. This does not replace `--harm` or `--no-harm`.
-   An input with a top-level JSON `files` array of paths or object of path values is one manifest case. Paths resolve beside the manifest (or are absolute); every listed file must exist, is pinned and byte-verified in place, and is re-pinned by check-change. Listed files are not copied into the base checkout.
+3. Fill the template, `jstack start ... (--trace <dir> | --no-data "<why>") --playbook bug-fix --done "<repro>" [--done "<another repro>"] --check "<suite>"`. Each related fix gets a repro.
+4. Each repro must fail for its bug's reason: a missing file or command also fails, so read the base check log.
 
 ## Brief template
 
@@ -70,12 +63,7 @@ Once the first build has started, when a repro fails for the wrong reason, or st
 
 > Count against the source of record, never through the join or mapping the change itself uses.
 
-- After the owner's approval, the Front runs `jstack check-change <task> --reason "owner <date>: <verbatim words>"` to re-pin check files and record each file's before/after digest with the reason. Changed pins block acceptance and integration until then; missing files must be restored, not re-pinned. Declare indirect check inputs with repeatable `--pin` at start.
 - Changing a repro is level A. The Lead PARKs it with this section's facts; the Front takes it to the owner. Neither approves it.
 - The proposal lists what the changed repro would share with the fix: imports, helpers, intermediate files, joins. The Front diffs the repro's imports against the files the fix touches; where no import diff is possible, list them by hand, and the reviewer checks the list.
 - Keep the repro independent by default: a corrected input, or the repro unchanged with the gap explained. Loosening is one option, not the default.
 - With a data trace, the independent path is the row's source-of-record probe in `probes.sh`.
-
-## Defaults
-
-Builds 8, reviews 4. The owner's request overrides.
