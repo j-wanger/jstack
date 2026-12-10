@@ -14,16 +14,15 @@ const KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', '
 /** Source with every comment character replaced by a space (line ends kept); strings, templates and regex literals untouched. */
 function blankComments(src) {
   const out = src.split('');
-  let i = 0, prev = '';
+  let i = 0;
   if (src.startsWith('#!')) i = src.indexOf('\n') < 0 ? src.length : src.indexOf('\n');
-  const regexOk = () => prev === '' || (prev.length === 1 && !/[\w$)\]}]/.test(prev)) || KEYWORDS.has(prev);
   const lineEnd = (c) => /[\r\n\u2028\u2029]/.test(c);
   const blank = (s, e) => { for (let k = s; k < e; k++) if (!lineEnd(out[k])) out[k] = ' '; };
   const skipString = (q) => { for (i++; i < src.length && src[i] !== q; i++) if (src[i] === '\\') i++; i++; };
   const skipTemplate = () => {
     for (i++; i < src.length && src[i] !== '`'; i++) {
       if (src[i] === '\\') { i++; continue; }
-      if (src[i] === '$' && src[i + 1] === '{') { i += 2; prev = ''; code(true); i--; }
+      if (src[i] === '$' && src[i + 1] === '{') { i += 2; code(true); i--; }
     }
     i++;
   };
@@ -36,18 +35,57 @@ function blankComments(src) {
     for (i++; /[a-z]/.test(src[i] ?? ''); i++);
   };
   function code(inBrace) {
-    let depth = 0;
+    // Lexical goals, not just the previous character: a control head and a
+    // statement block may be followed by a regex, unlike a call or an object.
+    const contexts = [];
+    let prev = inBrace ? '=' : '', expression = true, pendingFunction = null;
     while (i < src.length) {
       const c = src[i];
       if (/\s/.test(c)) { i++; continue; }
       if (c === '/' && src[i + 1] === '/') { const s = i; while (i < src.length && !lineEnd(src[i])) i++; blank(s, i); continue; }
       if (c === '/' && src[i + 1] === '*') { const s = i; i += 2; while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) i++; i += 2; blank(s, i); continue; }
-      if (c === "'" || c === '"') { skipString(c); prev = 'lit'; continue; }
-      if (c === '`') { skipTemplate(); prev = 'lit'; continue; }
-      if (c === '/' && regexOk()) { skipRegex(); prev = 'lit'; continue; }
-      if (/[\w$]/.test(c)) { const s = i; while (i < src.length && /[\w$]/.test(src[i])) i++; const w = src.slice(s, i); prev = KEYWORDS.has(w) ? w : 'a'; continue; }
-      if (inBrace && c === '{') depth++;
-      if (inBrace && c === '}') { if (depth === 0) { i++; return; } depth--; }
+      if (c === "'" || c === '"') { skipString(c); prev = 'value'; expression = false; continue; }
+      if (c === '`') { skipTemplate(); prev = 'value'; expression = false; continue; }
+      if (c === '/' && expression) { skipRegex(); prev = 'value'; expression = false; continue; }
+      if (/[\w$]/.test(c)) {
+        const s = i;
+        while (i < src.length && /[\w$]/.test(src[i])) i++;
+        const word = src.slice(s, i), member = prev === '.' || prev === '?.';
+        if (word === 'function' && !member) pendingFunction = !['', 'statement', ';', 'export', 'default'].includes(prev) && !(prev === '{' && contexts.at(-1)?.block);
+        expression = !member && KEYWORDS.has(word);
+        prev = word === 'async' && (['', 'statement', ';', 'export', 'default'].includes(prev) || (prev === '{' && contexts.at(-1)?.block))
+          ? 'statement' : word === 'await' && prev === 'for' ? 'for' : member ? 'value' : word;
+        continue;
+      }
+      const pair = src.slice(i, i + 2);
+      if (pair === '=>' || pair === '?.' || pair === '++' || pair === '--') {
+        prev = pair; expression = pair === '=>'; i += 2; continue;
+      }
+      if (c === '(') {
+        contexts.push({ token: c, head: ['if', 'while', 'for', 'with', 'switch', 'catch'].includes(prev), fn: pendingFunction });
+        pendingFunction = null; expression = true;
+      } else if (c === ')') {
+        const context = contexts.pop();
+        prev = context?.head ? 'statement' : context?.fn !== null && context?.fn !== undefined ? (context.fn ? 'function-expression' : 'function-statement') : ')';
+        expression = !!context?.head; i++; continue;
+      } else if (c === '{') {
+        const block = ['', 'statement', ';', ')', '=>', 'else', 'do', 'try', 'catch', 'finally', 'function-expression', 'function-statement'].includes(prev)
+          || (prev === '{' && contexts.at(-1)?.block)
+          || (prev === ':' && (!contexts.length || contexts.at(-1)?.block));
+        contexts.push({ token: c, block, value: prev === '=>' || prev === 'function-expression' });
+        expression = true;
+      } else if (c === '}') {
+        if (inBrace && !contexts.length) { i++; return; }
+        const context = contexts.pop();
+        expression = !!context?.block && !context.value;
+        prev = expression ? 'statement' : 'value'; i++; continue;
+      } else if (c === '[') {
+        contexts.push({ token: c }); expression = true;
+      } else if (c === ']') {
+        contexts.pop(); expression = false;
+      } else {
+        expression = c !== '.';
+      }
       prev = c; i++;
     }
   }
