@@ -459,12 +459,12 @@ async function cmdDrive(ctx, o) {
     let mergeLocked = false;
     try {
       const held = heldSuite(fresh, s.tip, s.baseHead);
-      if (held && !s.activeRun) { stopped(suiteHoldText(held, s.task)); return out(held.body); }
+      if (held && !s.activeRun) { stopped(suiteHoldText(held, s.task, again)); return out(held.body); }
       if (s.state === 'base-moved') {
         // Importing a sibling must not silently dissolve a parked pre-review call.
         const standing = standingCall(fresh.paths, s.tip, 'pre-review', s.baseHead);
         if (standing) {
-          stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
+          stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then \`${again}\``);
           return out(standing.body);
         }
       }
@@ -474,10 +474,12 @@ async function cmdDrive(ctx, o) {
       }
       // Wait for active runs first; judge changed done checks before any review, repair or merge.
       if (!s.activeRun && !['ready-to-build', 'base-gate', 'integrated', 'interrupted', 'uncommitted', 'broken'].includes(s.state)) {
-        let why;
-        try { why = await runChangedAtBase(fresh, { again, out }); }
+        let trial;
+        try { trial = await runChangedAtBase(fresh, { again, out }); }
         catch (error) { return stopped(error.message.includes(again) ? error.message : `${error.message}; fix the cause, then \`${again}\``); }
-        if (why) return stopped(why);
+        if (trial.stop) return stopped(trial.stop);
+        // A recorded verdict changes acceptance; derive status again before acting.
+        if (trial.ran) continue;
       }
       if (s.state === 'failed') {
         const last = listRuns(fresh.paths).filter((r) => r.name.endsWith('build')).at(-1);
@@ -513,7 +515,7 @@ async function cmdDrive(ctx, o) {
         if (firstRound && /^##\s*Threat model/mi.test(readFileSync(fresh.paths.brief, 'utf8'))) {
           const standing = standingCall(fresh.paths, s.tip, 'pre-review', s.baseHead);
           if (standing) {
-            stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
+            stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at pre-review; answer with \`jstack answer ${s.task} "..."\`, then \`${again}\``);
             return out(standing.body);
           }
           const asked = readDecisions(fresh.paths).some((d) => d.by === 'lead' && d.stop === 'pre-review' && d.tip === s.tip && (d.decision === 'REVIEW' || d.decision === 'BUILD'));
@@ -546,7 +548,7 @@ async function cmdDrive(ctx, o) {
         if (repairStalled(fresh, s)) return stopped(NO_PROGRESS);
         const standing = stop.kind === 'suite-red' ? heldSuite(fresh, s.tip, s.baseHead) : standingCall(fresh.paths, s.tip, stop.kind, s.baseHead);
         if (standing) {
-          stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at ${stop.kind}; answer with \`jstack answer ${s.task} "..."\`, then drive again`);
+          stopped(`the Lead ${standing.decision === 'PARK' ? 'parked' : 'stopped'} this run at ${stop.kind}; answer with \`jstack answer ${s.task} "..."\`, then \`${again}\``);
           return out(standing.body);
         }
         if (stop.kind === 'suite-red') {
@@ -567,8 +569,8 @@ async function cmdDrive(ctx, o) {
           continue;
         }
         if (r.decision === 'REVIEW') {
-          if (stop.kind === 'suite-red') return stopped(`REVIEW cannot change a red suite check at ${s.tip.slice(0, 12)}; the Lead must BUILD, PARK or STOP. Drive again for a fresh Lead call`);
-          if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call`);
+          if (stop.kind === 'suite-red') return stopped(`REVIEW cannot change a red suite check at ${s.tip.slice(0, 12)}; the Lead must BUILD, PARK or STOP. Drive again for a fresh Lead call: \`${again}\``);
+          if (stop.kind === 'base-conflict') return stopped(`REVIEW cannot resolve a base conflict; answer with \`jstack answer ${s.task} "..."\`, or drive again for a fresh Lead call: \`${again}\``);
           let c = s.acceptance?.checks ? readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.json`)) : null;
           if (!c) { c = await runChecks(fresh, { via: 'drive', repeat: again }); out(`drive: checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`); }
           if (!c.pass) {
@@ -721,8 +723,10 @@ async function main() {
       const o = parse(argv, { json: 'bool' });
       const ctx = ctxOf(o._[0]);
       const summary = publishSummary(ctx, false);
-      const r = report(ctx);
-      return out(o.json ? JSON.stringify({ ...r, summary }, null, 2) : ownerReport(r, summary));
+      if (o.json) return out(JSON.stringify({ ...report(ctx), summary }, null, 2));
+      const r = report(ctx, { partial: true });
+      if (Object.keys(r.errors).length) process.exitCode = 1;
+      return out(ownerReport(r, summary));
     }
     case 'trace': {
       const [sub, ...rest] = argv;
