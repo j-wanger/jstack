@@ -14,7 +14,7 @@ import { integrate } from '../lib/integrate.mjs';
 import { buildInfraCause } from '../lib/build-class.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, heldSuite, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteHoldText } from '../lib/lead.mjs';
-import { playbookRecord } from '../lib/playbooks.mjs';
+import { playbookNames, playbookRecord } from '../lib/playbooks.mjs';
 import { report, ownerReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
 import { recordClaim } from '../lib/claims.mjs';
@@ -36,7 +36,7 @@ const USAGE = `usage: jstack <command> [options]
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
         [--plan <plan.md> --row <id>] (plan defaults to <trace dir>/plan.md)
         [--done "<cmd>"]... (--harm "<cmd>"... | --no-harm "<why>") [--accept "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
-        [--playbook feature|bug-fix|refactor] [--lead opus|sonnet|fable]
+        --playbook ${[...playbookNames(), 'none'].join('|')} [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
         [--session-max-bytes N] (builder session limit; default 10485760)
@@ -131,11 +131,13 @@ const out = (s) => process.stdout.write(`${s}\n`);
 
 async function cmdStart(argv) {
   const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
+  const choices = [...playbookNames(), 'none'];
+  if (!choices.includes(o.playbook)) throw new Error(`start needs --playbook ${choices.join('|')}${o.playbook === undefined ? '' : `; unknown playbook ${JSON.stringify(o.playbook)}`}; none keeps read-only, no-base-gate behaviour`);
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
     process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');
   }
-  if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   if (Boolean(o.trace) === Boolean(o['no-data']?.trim())) throw new Error('start needs exactly one of --trace <dir> (a data trace that passes `jstack trace check`) or --no-data "<why no output reads a surface the change does not write>"');
   let traceCheck = null;
   if (o.trace) {
@@ -197,7 +199,7 @@ async function cmdStart(argv) {
     catch { throw new Error(`cannot pin missing or unreadable check file: ${p}`); }
   });
   const warnings = briefWarnings(briefText);
-  const playbook = o.playbook ? playbookRecord(o.playbook) : null;
+  const playbook = o.playbook === 'none' ? null : playbookRecord(o.playbook);
   const builder = parseModel(o.builder, DEFAULT_BUILDER);
   const reviewer = parseModel(o.reviewer, DEFAULT_REVIEWER);
   const budget = {

@@ -75,7 +75,7 @@ function flakySuite(fails) {
 function rowFixture({ modes = ['build-ok', 'review-land'], suite = flakySuite(0), playbook = true, done = 'test -f feature.txt' } = {}) {
   const plan = path.join(tmp('h1 plan-'), 'plan.md');
   writeFileSync(plan, PLAN);
-  const pb = (on) => (on ? ['--playbook', 'feature', '--done', done] : []);
+  const pb = (on) => (on ? ['--playbook', 'feature', '--done', done] : ['--playbook', 'none']);
   const f = fixture(modes, { checks: [suite.cmd], extra: ['--plan', plan, '--row', 'A', ...pb(playbook)], brief: briefText('A') });
   made.push(f.root);
   const briefs = {};
@@ -535,7 +535,7 @@ test('control A (passes at base): a row task holds its row when its branch moved
   const x = rowFixture({ modes: ['exit-nonzero', 'build-nothing', 'build-ok'], playbook: false });
   const { f } = x;
   const baseRev = x.statusOf('t1').baseRev;
-  const plain = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't9', ...NO_DATA, ...NO_HARM, '--check', x.suite.cmd);
+  const plain = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', 't9', ...NO_DATA, ...NO_HARM, '--check', x.suite.cmd);
   assert.equal(plain.code, 0, `a start without --row: ${plain.all}`);
   const rowB = x.startRow('t2', 'B');
   assert.equal(rowB.code, 0, `a start for row B: ${rowB.all}`);

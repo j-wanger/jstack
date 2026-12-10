@@ -878,7 +878,7 @@ test('C6 (control). a never-built row task is replaced on its row; a built twin,
   const f = setup(['build-ok'], { extra: ['--plan', plan, '--row', 'A'], brief: rowBrief('O1', 'Do a.') });
   const briefs = { A: ['O1', 'Do a.'], B: ['O2', 'Do b.'], C: ['O3', 'Do c.'] };
   for (const [row, [o, w]] of Object.entries(briefs)) writeFileSync(path.join(f.root, `${row}.md`), rowBrief(o, w));
-  const start = (id, row) => run(f, 'start', '--repo', f.repo, '--brief', path.join(f.root, `${row}.md`), '--id', id, '--no-data', 'fixture', '--no-harm', 'fixture', '--check', 'test -f feature.txt', '--plan', plan, '--row', row);
+  const start = (id, row) => run(f, 'start', '--playbook', 'none', '--repo', f.repo, '--brief', path.join(f.root, `${row}.md`), '--id', id, '--no-data', 'fixture', '--no-harm', 'fixture', '--check', 'test -f feature.txt', '--plan', plan, '--row', row);
   const s2 = await start('t2', 'A');
   assert.equal(s2.code, 0, s2.all);
   assert.match(s2.all, /supersedes proj\/t1 \(never built\)/);

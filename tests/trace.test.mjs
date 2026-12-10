@@ -328,7 +328,7 @@ test('probes: only the trace\'s probes.sh runs, and a script edited after its pr
 test('start takes exactly one of --trace or --no-data; --trace refuses a failing trace and copies a passing one', () => {
   const f = fixture(['build-ok']);
   const w = workspace({ records: path.join(f.root, 'records') }); measured(w);
-  const base = ['start', '--repo', f.repo, '--brief', f.brief, '--check', 'true'];
+  const base = ['start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--check', 'true'];
   assert.match(f.nana(...base, '--id', 't2').all, /exactly one of --trace <dir>/);
   assert.match(f.nana(...base, '--id', 't2', '--trace', w.dir, '--no-data', 'x').all, /exactly one of --trace <dir>/);
   writeFileSync(w.p, PLAN.replace('| R1, Q1 |', '| |'));
@@ -345,7 +345,7 @@ test('start takes exactly one of --trace or --no-data; --trace refuses a failing
   assert.equal(w.run('check', path.join(kept, 'trace.md'), '--plan', path.join(kept, 'plan.md')).code, 0, 'the kept copy passes against its own mirror');
   assert.match(readFileSync(path.join(f.taskDir, 'brief.md'), 'utf8'), /## Data trace\nEmpty: the fixture change reads no surface it does not write/);
   writeFileSync(path.join(f.root, 'brief3.md'), 'report late picks per shift from picks.csv\n');
-  const warned = f.nana('start', '--repo', f.repo, '--brief', path.join(f.root, 'brief3.md'), '--check', 'true', '--id', 't3', '--no-data', 'pure code change');
+  const warned = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', path.join(f.root, 'brief3.md'), '--check', 'true', '--id', 't3', '--no-data', 'pure code change');
   assert.equal(warned.code, 0, warned.all); assert.match(warned.all, /warning: --no-data, but the brief or a check names a data file \(\.csv\)/);
 });
 

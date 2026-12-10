@@ -51,7 +51,7 @@ function sibling(f, id, { modes, lead = ['park'], sub = id, checks = [`test -f $
     const r = spawnSync(process.execPath, [NANA, ...a], { env, encoding: 'utf8', timeout: 180000 });
     return { code: r.status, out: r.stdout, err: r.stderr, all: `${r.stdout}${r.stderr}` };
   };
-  const start = nana('start', '--repo', f.repo, '--brief', f.brief, '--id', id, ...NO_DATA, ...NO_HARM, ...checks.flatMap((c) => ['--check', c]));
+  const start = nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', id, ...NO_DATA, ...NO_HARM, ...checks.flatMap((c) => ['--check', c]));
   assert.equal(start.code, 0, `stage: second task ${id} did not start: ${start.all}`);
   const taskDir = path.join(f.root, 'records', 'proj', id);
   return {
@@ -318,7 +318,7 @@ test('9. checks run with JSTACK_TASK, JSTACK_PROJECT and JSTACK_WORKTREE; the id
   const f = fixture(['build-ok'], { checks: [check] });
   const c1 = f.nana('check', 't1');
   assert.equal(c1.code, 0, `the check did not see JSTACK_TASK=t1, JSTACK_WORKTREE=<t1 worktree> and JSTACK_PROJECT=proj: ${c1.all}`);
-  const s = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', check);
+  const s = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', check);
   assert.equal(s.code, 0, s.all);
   const c2 = f.nana('check', 't2');
   assert.equal(c2.code, 0, c2.all);

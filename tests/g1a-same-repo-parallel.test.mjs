@@ -51,7 +51,7 @@ function rowFixture() {
   const f = fixture(['build-ok', 'review-land'], { extra: ['--plan', planA, '--row', 'P1'], brief: BRIEF_P1 });
   const briefs = { P1: path.join(f.root, 'brief-p1.md'), P2: path.join(f.root, 'brief-p2.md') };
   writeFileSync(briefs.P1, BRIEF_P1); writeFileSync(briefs.P2, BRIEF_P2);
-  const startRow = (id, plan, row, ...extra) => f.nana('start', '--repo', f.repo, '--brief', briefs[row], '--id', id, ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--plan', plan, '--row', row, ...extra);
+  const startRow = (id, plan, row, ...extra) => f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', briefs[row], '--id', id, ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--plan', plan, '--row', row, ...extra);
   return { f, planA, startRow };
 }
 // A hand-written task record (and optionally integrated.json) in the fixture's project.
@@ -173,22 +173,22 @@ test('4. a torn task.json in the project crashes every --row look-up, naming the
 
 test('5. start refuses a task branch as base, explicit or through --repo <task worktree>, creating nothing', T, () => {
   const f = fixture(['build-ok']);
-  const explicit = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--base', 'jstack/t1');
+  const explicit = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--base', 'jstack/t1');
   assert.notEqual(explicit.code, 0, `--base jstack/t1 was accepted: ${explicit.all}`);
   assert.match(explicit.all, /jstack\/t1/);
   nothingCreated(f, 't2');
-  const implicit = f.nana('start', '--repo', f.worktree, '--brief', f.brief, '--id', 't3', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt');
+  const implicit = f.nana('start', '--playbook', 'none', '--repo', f.worktree, '--brief', f.brief, '--id', 't3', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt');
   assert.notEqual(implicit.code, 0, `--repo <t1 worktree> silently based t3 on t1's branch: ${implicit.all}`);
   assert.match(implicit.all, /jstack\/t1/);
   nothingCreated(f, 't3');
-  const real = f.nana('start', '--repo', f.worktree, '--brief', f.brief, '--id', 't4', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--base', 'main');
+  const real = f.nana('start', '--playbook', 'none', '--repo', f.worktree, '--brief', f.brief, '--id', 't4', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--base', 'main');
   assert.equal(real.code, 0, `--repo <t1 worktree> with --base main names a real branch and must start: ${real.all}`);
 });
 
 test('control (passes at base): plans without dependency problems pass; a task without --row starts beside an unintegrated task; a row with no dependencies starts beside a task directory with no task.json; --base <real branch> starts', T, () => {
   assert.deepEqual(planCheck(PLAN).problems, [], 'the complete plan (P2 after P1, P3 after P2) has no problems');
   const { f, planA, startRow } = rowFixture();
-  const s = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt');
+  const s = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt');
   assert.equal(s.code, 0, `a task without --row starts beside an unintegrated task: ${s.all}`);
   // A start interrupted before task.json leaves a directory that is not a task.
   mkdirSync(path.join(f.root, 'records', 'proj', 'half'), { recursive: true });
@@ -196,7 +196,7 @@ test('control (passes at base): plans without dependency problems pass; a task w
   const other = planFile('planC');
   const p1 = startRow('t3', other, 'P1');
   assert.equal(p1.code, 0, `row P1 of another plan has no dependencies and no unintegrated twin: ${p1.all}`);
-  const b = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't4', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--base', 'main');
+  const b = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', 't4', ...NO_DATA, ...NO_HARM, '--check', 'test -f feature.txt', '--base', 'main');
   assert.equal(b.code, 0, `--base main is a real branch: ${b.all}`);
   void planA;
 });

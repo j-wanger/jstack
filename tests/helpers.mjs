@@ -36,7 +36,7 @@ export function fixture(modes, { checks = ['test -f feature.txt'], extra = [], l
     return { code: r.status, out: r.stdout, err: r.stderr, all: `${r.stdout}${r.stderr}` };
   };
   const trace = extra.includes('--trace') || extra.includes('--no-data') ? [] : ['--no-data', 'the fixture change reads no surface it does not write'];
-  const start = nana('start', '--repo', repo, '--brief', brief, '--id', 't1', ...trace, ...(extra.includes('--harm') || extra.includes('--no-harm') ? [] : ['--no-harm', 'fixture tests existing behaviour, not judge sensitivity']), ...checks.flatMap((c) => ['--check', c]), ...extra);
+  const start = nana('start', ...(extra.includes('--playbook') ? [] : ['--playbook', 'none']), '--repo', repo, '--brief', brief, '--id', 't1', ...trace, ...(extra.includes('--harm') || extra.includes('--no-harm') ? [] : ['--no-harm', 'fixture tests existing behaviour, not judge sensitivity']), ...checks.flatMap((c) => ['--check', c]), ...extra);
   if (start.code !== 0) throw new Error(`start failed: ${start.all}`);
   const taskDir = path.join(root, 'records', 'proj', 't1');
   const worktree = path.join(root, 'worktrees', 'proj', 't1');

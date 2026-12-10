@@ -62,7 +62,7 @@ function setup({ modes, baseFiles = {}, actions = [] }) {
     const r = spawnSync(process.execPath, [BIN, ...a], { env, encoding: 'utf8', timeout: 50000 });
     return { code: r.status, all: `${r.stdout}${r.stderr}` };
   };
-  const start = jstack('start', '--repo', repo, '--brief', brief, '--id', 't1', '--no-data', 'fixture reads nothing it does not write',
+  const start = jstack('start', '--playbook', 'none', '--repo', repo, '--brief', brief, '--id', 't1', '--no-data', 'fixture reads nothing it does not write',
     '--no-harm', 'fixture tests the landing path, not judge sensitivity', '--check', 'test -f feature.txt');
   assert.equal(start.code, 0, start.all);
   const taskDir = path.join(root, 'records', 'proj', 't1');

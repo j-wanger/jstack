@@ -313,7 +313,7 @@ async function seeded(x) {
 }
 // A second, unrelated task t2 in the same project and repository, at the same base tree.
 async function secondTask(x) {
-  await stage(x.A, 'start', '--repo', x.f.repo, '--brief', x.f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', x.suite.cmd);
+  await stage(x.A, 'start', '--playbook', 'none', '--repo', x.f.repo, '--brief', x.f.brief, '--id', 't2', ...NO_DATA, ...NO_HARM, '--check', x.suite.cmd);
 }
 
 // The envHash a 695184c jstack writes for a process environment: the full effective check

@@ -121,7 +121,7 @@ test('review 002: ignored input present at start survives later detached base tr
   writeFileSync(path.join(f.repo, 'BAD_INPUT'), 'known bad');
   f.g('add', '.gitignore'); f.g('commit', '-qm', 'ignore fixture input');
   const j = tmp('judge.mjs', `import { readFileSync } from 'node:fs'; if (!process.argv[2]) process.exit(0); console.log(readFileSync(process.argv[2], 'utf8')); process.exit(1);`);
-  const started = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--done', `node ${j}`, '--check', 'test -f feature.txt', '--harm', `node ${j} BAD_INPUT`);
+  const started = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--done', `node ${j}`, '--check', 'test -f feature.txt', '--harm', `node ${j} BAD_INPUT`);
   assert.equal(started.code, 0, started.all);
   const gate = f.nana('gate', 't2');
   assert.match(gate.all, /known bad/, gate.all);
@@ -162,7 +162,7 @@ test('review 004: manifest operands stay in place through detached trials and in
   writeFileSync(path.join(f.repo, 'manifest.json'), '{"companion":"payload.txt"}');
   writeFileSync(path.join(f.repo, 'payload.txt'), 'bad payload');
   f.g('add', 'manifest.json', 'payload.txt'); f.g('commit', '-qm', 'manifest and companion');
-  const started = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--done', `node ${j}`, '--check', 'test -f feature.txt', '--harm', `node ${j} manifest.json`);
+  const started = f.nana('start', '--playbook', 'none', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--done', `node ${j}`, '--check', 'test -f feature.txt', '--harm', `node ${j} manifest.json`);
   assert.equal(started.code, 0, started.all);
   const dir = path.join(f.root, 'records', 'proj', 't2');
   const record = JSON.parse(readFileSync(path.join(dir, 'task.json'), 'utf8'));

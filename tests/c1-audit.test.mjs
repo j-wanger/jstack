@@ -39,7 +39,7 @@ function startTask(root) {
   writeFileSync(judge, "import{readFileSync}from'node:fs';if(process.argv[2]){JSON.parse(readFileSync(process.argv[2]));console.error('known bad');process.exit(1)}");
   writeFileSync(bad, '{"bad":1}'); writeFileSync(brief, '# C1\n');
   const env = { ...process.env, JSTACK_RECORDS: path.join(root, 'records'), JSTACK_WORKTREES: path.join(root, 'trees') };
-  const r = spawnSync(process.execPath, [BIN, 'start', '--repo', repo, '--brief', brief, '--id', 'c1',
+  const r = spawnSync(process.execPath, [BIN, 'start', '--playbook', 'none', '--repo', repo, '--brief', brief, '--id', 'c1',
     '--no-data', 'c1 test', '--done', `node ${judge}`, '--check', 'true', '--harm', `node ${judge} ${bad}`], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const dir = path.join(root, 'records', 'proj', 'c1');

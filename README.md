@@ -20,14 +20,14 @@ are read from the checkout.
 ## Use
 
 ```
-node bin/jstack.mjs start --repo <repo> --brief <brief.md> --no-data "<why>" --no-harm "<why>" --done "<cmd>" --check "<suite>"
+node bin/jstack.mjs start --playbook feature --repo <repo> --brief <brief.md> --no-data "<why>" --no-harm "<why>" --done "<cmd>" --check "<suite>"
 node bin/jstack.mjs gate <task>
 node bin/jstack.mjs drive <task>
 node bin/jstack.mjs report <task>
 ```
 
 `jstack drive` exits 0 when the task landed (or was accepted with `--no-land`); otherwise its last stop line says
-why and what to run next. `jstack report` prints the owner report and the path of `SUMMARY.md`.
+why and what to do next. `jstack report` prints the owner report and the path of `SUMMARY.md`.
 
 `node bin/jstack.mjs --help` is the command reference. Records: `~/jstack-records/` (`JSTACK_RECORDS`);
 worktrees: `~/jstack-worktrees/` (`JSTACK_WORKTREES`). `npm test` runs the seam tests with a fake pi and a fake Lead.
