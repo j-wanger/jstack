@@ -14,7 +14,7 @@ import { integrate } from '../lib/integrate.mjs';
 import { buildInfraCause } from '../lib/build-class.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, heldSuite, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteHoldText } from '../lib/lead.mjs';
-import { playbookNames, playbookRecord } from '../lib/playbooks.mjs';
+import { playbookConfig, playbookNames, playbookRecord } from '../lib/playbooks.mjs';
 import { report, ownerReport } from '../lib/report.mjs';
 import { writeSummary } from '../lib/summary.mjs';
 import { recordClaim } from '../lib/claims.mjs';
@@ -134,6 +134,7 @@ async function cmdStart(argv) {
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   const choices = [...playbookNames(), 'none'];
   if (!choices.includes(o.playbook)) throw new Error(`start needs --playbook ${choices.join('|')}${o.playbook === undefined ? '' : `; unknown playbook ${JSON.stringify(o.playbook)}`}; none keeps read-only, no-base-gate behaviour`);
+  if (o.playbook !== 'none') playbookConfig(o.playbook);
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
     process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');

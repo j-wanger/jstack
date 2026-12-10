@@ -1,0 +1,1 @@
+Sign-in diagnostic only; do not use tools or make a decision. Reply with exactly {{TOKEN}}

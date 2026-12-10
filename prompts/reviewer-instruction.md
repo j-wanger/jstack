@@ -1,0 +1,1 @@
+Review revision {{REVISION}} against the task brief and the review standard in your system prompt. End with the verdict line.

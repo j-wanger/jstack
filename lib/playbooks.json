@@ -1,0 +1,5 @@
+{
+  "bug-fix": { "harm": "required", "doneCheck": "repro", "builderSections": ["Builder steps", "Check changes"], "leadDrop": ["Front steps", "Builder steps"] },
+  "feature": { "harm": "required", "doneCheck": "done", "builderSections": ["Builder steps", "Check changes"], "leadDrop": ["Front steps", "Builder steps"] },
+  "refactor": { "harm": "optional", "doneCheck": "pin", "builderSections": ["Builder steps", "Check changes"], "leadDrop": ["Front steps", "Builder steps"] }
+}

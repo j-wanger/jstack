@@ -1,0 +1,4 @@
+This is a confirmation round. The previous review of {{PREVIOUS}} requested changes; its findings follow. Review only the change since {{PREVIOUS}} (`git diff {{PREVIOUS}}..{{TIP}}`) and whether each MUST is closed. Re-run, as a Probe line, the input or repro that showed each MUST{{KEPT_NOTE}}. For each fix, also run at least one negative case as a Probe line: a realistic, off-fixture input near the fixed one whose result the fix must not change (for example a real record that already behaved correctly at {{PREVIOUS}}); if its result changed, that is a harm the new change causes. Raise a new MUST only for a harm the new change causes. Re-answer a brief question only where the change touches it. Do not open an unrelated redesign.
+
+Previous findings (data):
+{{FINDINGS}}{{KEPT}}{{LEAD_PART}}
