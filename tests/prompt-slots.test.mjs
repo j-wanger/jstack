@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
+import { SLOT } from '../lib/launch.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const sources = ['lib', 'bin'].flatMap((d) => readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.mjs')).map((f) => path.join(d, f)));
@@ -14,6 +15,15 @@ function propertyNames(text, open) {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
     const c = text[i];
+    if (c === '/' && text[i + 1] === '/') {
+      for (i += 2; i < text.length && text[i] !== '\n'; i++);
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      for (i += 2; i < text.length && !(text[i] === '*' && text[i + 1] === '/'); i++);
+      i++;
+      continue;
+    }
     if (c === "'" || c === '"' || c === '`') {
       // Skip the string; a value's text is never a key.
       for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
@@ -35,7 +45,8 @@ test('every key a render() call fills has its {{KEY}} slot in the template', () 
   assert.ok(calls.length >= 2, `found the builder and reviewer render() calls: ${JSON.stringify(calls)}`);
   const missing = calls.flatMap(({ rel, name, keys }) => {
     const template = readFileSync(path.join(ROOT, 'prompts', name), 'utf8');
-    return keys.filter((k) => !template.includes(`{{${k}}}`)).map((k) => `prompts/${name} has no {{${k}}} (filled in ${rel})`);
+    const slots = new Set([...template.matchAll(SLOT)].map((m) => m[1]));
+    return keys.filter((k) => !slots.has(k)).map((k) => `prompts/${name} has no {{${k}}} (filled in ${rel})`);
   });
   assert.deepEqual(missing, []);
 });
