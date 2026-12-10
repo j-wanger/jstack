@@ -4,12 +4,12 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSyn
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
 import { NAME, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
-import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel, promptText } from '../lib/launch.mjs';
+import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, passed, redSuite, runChecks } from '../lib/checks.mjs';
 import { baseRuleText, captureHarmInputs, changedBaseText, hasBaseCases, harmFiles, harmKey, harmProblems, offendsAtBase, runChangedAtBase, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
-import { baseGateNext, replacementHint, deriveStatus, formatStatus, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
+import { baseGateNext, replacementHint, deriveStatus, formatStatus, raiseCap, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
 import { buildInfraCause } from '../lib/build-class.mjs';
 import { addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
@@ -86,7 +86,6 @@ const USAGE = `usage: jstack <command> [options]
                               never to an active run. --stall-secs is for reviews only;
                               builds use --no-progress-secs. There is no build-seconds limit.
                               Every build counts; reviews count when completed.
-  brief-template              print a compact brief template
   trace commit <trace.md>     freeze the H and M rows' predictions (cost, predicted) in <trace.md>.jsonl
   trace probe <trace.md> --run "sh probes.sh <data dir>"
                               run the trace's probes.sh once every H and M prediction is committed and
@@ -525,7 +524,7 @@ async function cmdDrive(ctx, o) {
             const diff = git(fresh.record.worktree, ['diff', `${taskBase(fresh.record, s.tip)}..${s.tip}`]).slice(0, 40000);
             const r = await runLead(fresh, { kind: 'pre-review', run: s.tip, output: diff }, s);
             if (!r.decision) return stopped(`the Lead's output is unusable (${r.problem})${r.reason ? `: ${r.reason}` : ''}; see ${r.dir}`);
-            if (r.decision === 'PARK' || r.decision === 'STOP') { stopped(`the Lead decided ${r.decision} at pre-review`); return out(r.body); }
+            if (r.decision === 'PARK' || r.decision === 'STOP') { stopped(`the Lead decided ${r.decision} at pre-review; answer with \`jstack answer ${s.task} "..."\`, then \`${again}\``); return out(r.body); }
             if (r.decision !== 'REVIEW') {
               out(`drive: pre-review Lead decided ${r.decision}, which this stop does not carry out (its body is logged, not acted on); reviewing without questions`);
             }
@@ -553,7 +552,7 @@ async function cmdDrive(ctx, o) {
         }
         if (stop.kind === 'suite-red') {
           const [used, max] = s.budget.builds.split('/').map(Number);
-          if (used >= max) return stopped(`build budget exhausted (${used}/${max}) at a red suite check at ${s.tip.slice(0, 12)}; no Lead call. Raise it deliberately with \`jstack budget ${s.task} --max-builds N --reason "..."\`, or replan`);
+          if (used >= max) return stopped(`build budget exhausted (${used}/${max}) at a red suite check at ${s.tip.slice(0, 12)}; no Lead call. Replan, or ${raiseCap(s.task, '--max-builds')}`);
         }
         out(`drive: ${stop.kind} at ${s.tip.slice(0, 12)} — running a fresh Lead`);
         const ownerSnapshot = readDecisions(fresh.paths).filter((d) => d.by === 'owner').length;
@@ -583,7 +582,7 @@ async function cmdDrive(ctx, o) {
           }
           review(fresh, { again: true }); continue;
         }
-        stopped(`the Lead decided ${r.decision}`);
+        stopped(`the Lead decided ${r.decision}; answer with \`jstack answer ${s.task} "..."\`, then \`${again}\``);
         return out(r.body);
       }
       if (s.state === 'base-moved') {
@@ -658,7 +657,6 @@ async function main() {
       process.exitCode = r.ok ? 0 : 1;
       return;
     }
-    case 'brief-template': return out(promptText('brief-template.md'));
     case 'build': {
       const o = parse(argv, { message: 'str', wait: 'bool', 'max-secs': 'str' });
       const ctx = ctxOf(o._[0]);

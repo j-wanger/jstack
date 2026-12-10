@@ -127,15 +127,17 @@ test('d7. doctor writes nothing into the task records', T, () => {
   assert.deepEqual(tree(f.taskDir), before);
 });
 
-test('d8. docs: usage, README and the build skill describe doctor and the container launch with the Lead signed in', T, () => {
+test('d8. usage names doctor lead; a failed doctor carries the container sign-in hint itself, not a README pointer', T, () => {
   const usage = spawnSync(process.execPath, [NANA, 'no-such-command'], { encoding: 'utf8' }).stderr;
   assert.match(usage, /doctor lead/, usage);
-  const readme = readFileSync(path.join(process.cwd(), 'README.md'), 'utf8');
-  for (const needle of ['jstack doctor lead', '--setting-sources', 'ANTHROPIC_', 'docker exec']) assert.ok(readme.includes(needle), `README mentions ${needle}`);
-  assert.match(readme, /^#+ .*container/im, 'README has a container section');
-  assert.ok(readFileSync(path.join(process.cwd(), 'skills', 'build', 'SKILL.md'), 'utf8').includes('jstack doctor lead'), 'SKILL.md names jstack doctor lead');
+  const f = fixture([]);
+  setup(f, 'vague');
+  const r = f.nana('doctor', 'lead');
+  assert.equal(r.code, 1, r.all);
+  for (const needle of ['--setting-sources', 'docker exec --user ', '-e ANTHROPIC_BASE_URL', '-e ANTHROPIC_AUTH_TOKEN']) assert.ok(r.all.includes(needle), `the failure names ${needle}: ${r.all}`);
+  assert.match(r.all, /never (read|copy)[^.\n]*credential/i);
+  assert.doesNotMatch(r.all, /README/);
 });
-
 test('c1. negative control (passes at base): drive passes ANTHROPIC_* to the Lead child and makes no claude call when no stop needs a Lead', T, () => {
   const f = fixture(['build-partial']);
   const fake = setup(f, 'echo', { ANTHROPIC_AUTH_TOKEN: SECRET });
