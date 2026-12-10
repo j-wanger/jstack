@@ -244,7 +244,7 @@ test('n2. control: an active run whose end.json is not written yet is RUNNING; s
     assert.match(r.all, /proj\/t1: RUNNING/, r.all);
     const rep = f.nana('report', 't1');
     assert.equal(rep.code, 0, rep.all);
-    assert.match(rep.all, /proj\/t1: RUNNING/, rep.all);
+    assert.match(rep.out, /^outcome: proj\/t1 running 001-build$/m, rep.all);
   } finally {
     f.nana('cancel', 't1');
   }

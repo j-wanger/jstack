@@ -90,7 +90,7 @@ test('a LAND review with a SHOULD: the finding reaches the owner report, a "none
   assert.equal(r.reviewNotes[0].n, 1);
   assert.match(r.reviewNotes[0].text, /temporary lock has no run record/);
   assert.deepEqual(r.leadSetAside, []);
-  assert.match(f.nana('report', 't1').out, /review notes \(SHOULD\/NOTE/);
+  assert.match(f.nana('report', 't1').out, /^risky: .*review notes: 1/m);
 });
 
 test('unreadable Lead output stops the run honestly; --no-land leaves an accepted tip unlanded', T, () => {

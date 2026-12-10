@@ -32,8 +32,8 @@ test('pre-review: with a Threat model, a fresh Lead reads the diff and its quest
   assert.match(system, /A negative case is an input, not an output/);
   assert.match(system, /do not freeze an output computed over a set the fix changes/);
   assert.equal(f.status().state, 'integrated');
-  const rep = f.nana('report', 't1');
-  assert.match(rep.out, /pre-review 1/);
+  const rep = JSON.parse(f.nana('report', 't1', '--json').out);
+  assert.equal(rep.lead.preReview, 1);
 });
 
 test('malformed or conflicting review verdicts never accept', T, () => {

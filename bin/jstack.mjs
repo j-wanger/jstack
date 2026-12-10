@@ -472,16 +472,16 @@ async function cmdDrive(ctx, o) {
         await waitRun(fresh.paths, { timeoutSecs: deadline ? Math.max(1, (deadline - Date.now()) / 1000) : 0 });
         continue;
       }
-      if (s.state === 'failed') {
-        const last = listRuns(fresh.paths).filter((r) => r.name.endsWith('build')).at(-1);
-        if (last && buildInfraCause(last)) { build(fresh, { rerun: last.name }); continue; }
-      }
       // Wait for active runs first; judge changed done checks before any review, repair or merge.
       if (!s.activeRun && !['ready-to-build', 'base-gate', 'integrated', 'interrupted', 'uncommitted', 'broken'].includes(s.state)) {
         let why;
         try { why = await runChangedAtBase(fresh, { again, out }); }
         catch (error) { return stopped(error.message.includes(again) ? error.message : `${error.message}; fix the cause, then \`${again}\``); }
         if (why) return stopped(why);
+      }
+      if (s.state === 'failed') {
+        const last = listRuns(fresh.paths).filter((r) => r.name.endsWith('build')).at(-1);
+        if (last && buildInfraCause(last)) { build(fresh, { rerun: last.name }); continue; }
       }
       if (s.tip && !s.activeRun) {
         const problems = reviewEvidenceProblems(fresh, s.tip);

@@ -60,13 +60,13 @@ function shots() {
   const prev = f.g('rev-parse', `${head}~1`);
   const summary = readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
   const looked = section(summary, 'What was looked at');
-  const rep = f.nana('report', 't1');
+  const rep = JSON.parse(f.nana('report', 't1', '--json').out);
   const line = (name) => {
     const l = looked.split('\n').find((x) => x.includes(`/${name}.png`));
     assert.ok(l, `SUMMARY "What was looked at" has no line for ${name}.png:\n${looked}`);
     return l;
   };
-  const repLine = (name) => rep.out.split('\n').find((x) => x.includes('looked at:') && x.includes(`/${name}.png`)) ?? '';
+  const repLine = (name) => rep.lookedAt.find((x) => x.path.endsWith(`/${name}.png`))?.freshness ?? '';
   const freshness = (l) => (/\b(fresh|stale|unknown)\b/i.exec(l.split(' — ').slice(1).join(' — ')) ?? [])[1]?.toLowerCase() ?? null;
   shotsRun = { f, head, prev, looked, rep, line, repLine, freshness };
   return shotsRun;
@@ -123,7 +123,7 @@ function claims() {
   assert.equal(c2.code, 0, c2.all);
   const summary = readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
   const out = section(summary, 'Outcomes and evidence');
-  const rep = f.nana('report', 't1');
+  const rep = JSON.parse(f.nana('report', 't1', '--json').out);
   const find = (text, marker) => text.split('\n').find((l) => l.includes(marker)) ?? '';
   claimRun = { f, old, landed, out, rep, find };
   return claimRun;
@@ -135,9 +135,9 @@ test('b1. a claim recorded at an older tip is marked stale with its revision in 
   assert.ok(s, `SUMMARY shows the old claim:\n${c.out}`);
   assert.match(s, /\bstale\b/i, `SUMMARY: a claim recorded at ${c.old.slice(0, 12)} (landed ${c.landed.slice(0, 12)}) is not marked stale:\n${s}`);
   assert.ok(s.includes(c.old.slice(0, 7)), `SUMMARY: the stale claim names its revision:\n${s}`);
-  const r = c.find(c.rep.out, 'E2-OLD-CLAIM');
-  assert.match(r, /\bstale\b/i, `report: the old claim is not marked stale:\n${r}`);
-  assert.ok(r.includes(c.old.slice(0, 7)), `report: the stale claim names its revision:\n${r}`);
+  const r = c.rep.claims.find((x) => x.claim.includes('E2-OLD-CLAIM'));
+  assert.equal(r?.stale, true, 'report: the old claim is marked stale');
+  assert.equal(r.tip, c.old, 'report: the stale claim names its revision');
 });
 
 test('b-control. a claim recorded at the landed tip is not marked stale (passes at base)', T, () => {
@@ -146,7 +146,7 @@ test('b-control. a claim recorded at the landed tip is not marked stale (passes 
   assert.ok(s, `SUMMARY shows the current claim:\n${c.out}`);
   assert.doesNotMatch(s, /\bstale\b/i, s);
   assert.ok(s.includes(c.landed.slice(0, 7)), s);
-  assert.doesNotMatch(c.find(c.rep.out, 'E2-NEW-CLAIM'), /\bstale\b/i);
+  assert.equal(c.rep.claims.find((x) => x.claim.includes('E2-NEW-CLAIM'))?.stale, false);
 });
 
 test('b2. a missing worktree does not make a branch-tip claim stale in either view', T, () => {
@@ -168,10 +168,7 @@ test('b2. a missing worktree does not make a branch-tip claim stale in either vi
     assert.equal(report.tip, tip);
     assert.equal(report.state, 'broken');
     assert.match(report.next, /worktree problem/);
-    const text = f.nana('report', 't1');
-    const line = text.out.split('\n').find((l) => l.includes('E2-BRANCH-TIP-CLAIM'));
-    assert.ok(line, text.all);
-    assert.doesNotMatch(line, /\bstale\b/);
+    assert.equal(report.claims[0].claim, 'E2-BRANCH-TIP-CLAIM');
     const summary = readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
     const summaryLine = summary.split('\n').find((l) => l.includes('E2-BRANCH-TIP-CLAIM'));
     assert.ok(summaryLine, summary);

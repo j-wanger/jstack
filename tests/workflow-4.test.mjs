@@ -104,7 +104,7 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   assert.equal(r.reflect, false);
   assert.equal(r.leadSetAside.length, 1, 'the struck item reaches the owner report');
   assert.match(r.leadSetAside[0].text, /^STRIKE: the suggested regression suite/);
-  assert.match(f.nana('report', 't1').out, /MUSTs the Lead disputed or struck: 1/);
+  assert.match(f.nana('report', 't1').out, /^risky: .*MUSTs set aside: 1/m);
 });
 
 test('a Lead REVIEW disputes findings: the same tip is re-reviewed with its reasons, then lands', T, () => {
