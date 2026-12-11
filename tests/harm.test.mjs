@@ -55,7 +55,7 @@ test('start refuses a harm case that does not begin with a declared done-check c
 test('a feature start needs a harm case or a stated reason, and SUMMARY shows the reason', T, () => {
   // Called directly, not through the test helper, which may add a default exemption for older tests.
   const h = fixture(['build-ok'], { extra: ['--done', judge('both-sides'), '--harm', `${judge('both-sides')} ${BAD}`] });
-  const r = h.nana('start', '--repo', h.repo, '--brief', h.brief, '--id', 't2', '--no-data', 'fixture', '--done', judge('both-sides'), '--check', 'test -f feature.txt', '--playbook', 'feature');
+  const r = h.nana('start', '--repo', h.repo, '--brief', h.brief, '--id', 't2', '--no-min-cases', 'existing harm fixture', '--no-data', 'fixture', '--done', judge('both-sides'), '--check', 'test -f feature.txt', '--playbook', 'feature');
   assert.notEqual(r.code, 0, 'a feature start with neither --harm nor --no-harm was accepted');
   assert.match(r.all, /harm/i);
   const f = fixture(['build-ok', 'review-land'], { extra: ['--done', judge('both-sides'), '--playbook', 'feature', '--no-harm', 'B3-NOHARM-REASON the output is a log line'] });

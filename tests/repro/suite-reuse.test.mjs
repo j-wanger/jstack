@@ -17,7 +17,7 @@ test('a second task starting from the first task\'s landed tip does not re-run t
   const d1 = f.nana('drive', 't1');
   assert.equal(f.status().state, 'integrated', d1.all);
   const landed = f.g('rev-parse', 'main');
-  const s2 = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--no-harm', 'suite reuse fixture, not a judge sensitivity test', '--playbook', 'feature', '--check', 'grep -q "feature 2" feature.txt', '--check', suite);
+  const s2 = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--no-harm', 'suite reuse fixture, not a judge sensitivity test', '--playbook', 'feature', '--no-min-cases', 'existing reuse fixture', '--check', 'grep -q "feature 2" feature.txt', '--check', suite);
   assert.equal(s2.code, 0, s2.all);
   const d2 = f.nana('drive', 't2');
   assert.match(d2.out, /landed/, d2.all);
@@ -36,7 +36,7 @@ test('a failed suite result is not reused: the next task re-runs it', T, () => {
   const f = fixture(['build-ok', 'review-land'], { checks: ['test -f feature.txt', suite], extra: ['--playbook', 'feature'] });
   const d1 = f.nana('drive', 't1');
   assert.match(d1.out, /base is already red/, d1.all);
-  const s2 = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--no-harm', 'suite reuse fixture, not a judge sensitivity test', '--playbook', 'feature', '--check', 'test -f feature.txt', '--check', suite);
+  const s2 = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--no-data', 'fixture', '--no-harm', 'suite reuse fixture, not a judge sensitivity test', '--playbook', 'feature', '--no-min-cases', 'existing reuse fixture', '--check', 'test -f feature.txt', '--check', suite);
   assert.equal(s2.code, 0, s2.all);
   const d2 = f.nana('drive', 't2');
   assert.doesNotMatch(d2.out, /base is already red/, `t2 re-ran the suite at the same base instead of reusing t1's failure:\n${d2.all}`);
