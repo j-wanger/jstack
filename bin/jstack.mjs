@@ -63,7 +63,8 @@ const USAGE = `usage: jstack <command> [options]
                               explicitly test Lead sign-in (default 180 seconds); writes no task records
   answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
   claim <task> --outcome O<n> --cite <path> "<claim>"
-                              record an outcome claim citing a file inside this task's records
+                              cite a file; outside files are copied into records (max 50 MiB)
+                              SUMMARY.md is a view: cite the file it summarises instead
   report <task> [--json]      owner report: five lines and the SUMMARY path, relayed verbatim
                               (--json: the full facts from records)
   status <task> [--json]      evidence-derived state and the next action
