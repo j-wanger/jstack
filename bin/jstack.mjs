@@ -3,7 +3,7 @@
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, removeEmptyTwin, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { checksEnvHash, checksHash, passed, redSuite, runChecks } from '../lib/checks.mjs';
@@ -297,7 +297,10 @@ async function cmdStart(argv) {
       }
       throw error;
     }
-    for (const twin of marked) event(twin.paths, 'superseded', { by: `${project}/${id}` });
+    for (const twin of marked) {
+      event(twin.paths, 'superseded', { by: `${project}/${id}` });
+      out(removeEmptyTwin(twin));
+    }
     out(`created ${project}/${id}\n  brief ${paths.brief}\n  worktree ${record.worktree} (${branch} from ${base} @ ${baseRev.slice(0, 12)})\n  checks: ${checks.join(' ; ')}`);
     for (const w of warnings) out(`  warning: ${w}`);
     out(`next: jstack build ${project}/${id}`);
@@ -349,7 +352,10 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
   if (!record.playbook && !gate && !hasBaseCases(record)) return null;
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
-  const r = reused ?? await runChecks(ctx, { fresh, via: gate ? 'gate' : 'drive', repeat });
+  let r;
+  try { r = reused ?? await runChecks(ctx, { fresh, via: gate ? 'gate' : 'drive', repeat }); }
+  catch (error) { refuseSuperseded(ctx); throw error; }
+  refuseSuperseded(ctx);
   const entries = taskChecks(record);
   const harms = reused?.harms ?? await runHarms(ctx);
   for (const x of [...harms.results, ...(harms.acceptResults ?? [])]) {
@@ -527,6 +533,7 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'ready-to-build') {
         const gate = await baseGate(fresh, { repeat: again });
+        refuseSuperseded(fresh);
         if (gate) return stopped(/^base checks could not run cleanly: /.test(gate) ? gate : `${gate}. ${baseGateNext(fresh.record, gate)}`);
         build(fresh); continue;
       }
