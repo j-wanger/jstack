@@ -54,9 +54,9 @@ try {
   git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'init');
   writeFileSync(path.join(W, 'plan.md'), `# Plan
 
-| id | repository | goal line | done check | depends on | rests on |
-|---|---|---|---|---|---|
-| P1 | /repo | the feature file | feature test | none | no external data |
+| id | repository | goal line | done check | depends on | rests on | promises |
+|---|---|---|---|---|---|---|
+| P1 | /repo | the feature file | feature test | none | no external data | none |
 
 ## Outcomes
 

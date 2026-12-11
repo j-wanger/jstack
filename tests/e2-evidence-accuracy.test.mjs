@@ -183,9 +183,9 @@ test('b2. a missing worktree does not make a branch-tip claim stale in either vi
 // ---------- (c) plan check sentence splitting ----------
 const PLAN = (o1, o2, lines) => `# Plan
 
-| id | repository | goal line | done check | depends on | rests on |
-|---|---|---|---|---|---|
-| P1 | /repo | the sky | sky test | none | no external data |
+| id | repository | goal line | done check | depends on | rests on | promises |
+|---|---|---|---|---|---|---|
+| P1 | /repo | the sky | sky test | none | no external data | none |
 
 ## Outcomes
 

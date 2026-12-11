@@ -857,11 +857,11 @@ test('C5 (control). without a passing check recorded after the failed build at i
 // ---- 6. row tasks (controls only) ---------------------------------------------------------------
 const PLAN = `# Plan
 
-| id | repository | goal line | done check | depends on | rests on |
-|---|---|---|---|---|---|
-| A | /repo | a | a test | none | no external data |
-| B | /repo | b | b test | none | no external data |
-| C | /repo | c | c test | none | no external data |
+| id | repository | goal line | done check | depends on | rests on | promises |
+|---|---|---|---|---|---|---|
+| A | /repo | a | a test | none | no external data | none |
+| B | /repo | b | b test | none | no external data | none |
+| C | /repo | c | c test | none | no external data | none |
 
 ## Outcomes
 
