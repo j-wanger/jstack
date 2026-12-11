@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { caseDecision, countCases, countBufferCases, sumCases, caseProblem } from '../lib/done-cases.mjs';
 import { fixture } from './helpers.mjs';
@@ -24,6 +25,46 @@ test('anchored case lines retain outcomes, exclude suite entries, and sum one ru
   assert.match(caseProblem(total, { pos: 3, neg: 2 }), /2 \[pos\].*1 \[neg\].*pos=3, neg=2/);
 });
 
+// Origin: T brief, optional TAP comments and over-matching/double-counting threats.
+test('both counters accept one TAP marker and reject near misses and TAP results', () => {
+  const valid = ['ok [pos] raw', 'FAIL [neg] raw', '# ok [pos] comment',
+    '  # FAIL [pos] comment', '\t#\tok\t[neg] comment', '# FAIL [neg] comment'];
+  const invalid = ['## ok [pos]', '# # ok [pos]', '#ok[pos]', '#ok [pos]',
+    '# ok[pos]', 'ok 3 - [pos] name', '# ok 3 - [pos] name',
+    'not ok [pos]', '# not ok [neg]', '# OK [pos]', '# ok [positive]'];
+  for (const count of [countCases, (log) => countBufferCases(Buffer.from(log))]) {
+    for (const line of invalid) {
+      assert.deepEqual(count(line), { pos: { ok: 0, FAIL: 0 }, neg: { ok: 0, FAIL: 0 } }, line);
+    }
+    assert.deepEqual(count([...valid, ...invalid].join('\r\n')),
+      { pos: { ok: 2, FAIL: 1 }, neg: { ok: 1, FAIL: 2 } });
+  }
+});
+
+// Origin: T brief, node --test done checks must meet their minimums.
+test('gate counts node --test stdout comments exactly once', { timeout: 60000 }, (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'jstack-tap-cases-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'cases.test.mjs');
+  writeFileSync(file, `import { test } from 'node:test';
+test('[pos] TAP result is not a case', () => {
+  console.log('ok [pos] acts');
+  console.log('FAIL [pos] declares failure');
+  console.log('ok [neg] refuses');
+  console.log('## ok [pos] near miss');
+  console.log('#ok[pos] near miss');
+});
+`);
+  // A nested node:test runner otherwise inherits the parent's recursion guard.
+  const f = fixture([], { checks: ['true'], extra: ['--min-cases', 'pos=2,neg=1', '--done', `env -u NODE_TEST_CONTEXT node --test '${file}'`] });
+  const gate = f.nana('gate', 't1');
+  assert.equal(gate.code, 0, gate.all);
+  const task = JSON.parse(readFileSync(path.join(f.taskDir, 'task.json'), 'utf8'));
+  const record = JSON.parse(readFileSync(path.join(f.taskDir, 'checks', `${task.baseRev}.json`), 'utf8'));
+  assert.equal(record.pass, true);
+  assert.deepEqual(record.doneCases, { pos: { ok: 1, FAIL: 1 }, neg: { ok: 1, FAIL: 0 } });
+});
+
 // Origin: review 003 MUST 1 and Lead build 3 instruction: bounded Buffer decoding.
 test('Buffer counting matches string counting across line endings and long non-case lines', () => {
   for (const log of [
@@ -31,6 +72,7 @@ test('Buffer counting matches string counting across line endings and long non-c
     '\t ok [pos] first\r\nFAIL [neg] second\r\nok [neg] final',
     `${'x'.repeat(200000)}\nok [pos] after long line\nFAIL [neg] final`,
     `ok [pos] ${'x'.repeat(200000)}\nFAIL [neg] final`,
+    `# ok [pos] ${'x'.repeat(200000)}\n  # FAIL [neg] final`,
   ]) assert.deepEqual(countBufferCases(Buffer.from(log)), countCases(log));
 });
 

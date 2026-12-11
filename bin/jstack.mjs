@@ -42,7 +42,7 @@ const USAGE = `usage: jstack <command> [options]
         --playbook ${[...playbookNames(), 'none'].join('|')} [--lead opus|sonnet|fable]
         [--min-cases pos=N,neg=M | --no-min-cases "<why>"]
                               feature/bug-fix require exactly one; whole numbers, at least one above 0.
-                              Done logs count lines: ok|FAIL [pos] (should act), [neg] (should not/refuse).
+                              Done logs count lines: ok|FAIL [pos] (should act), [neg] (should not/refuse); optional TAP '# ' prefix allowed.
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
         [--session-max-bytes N] (builder session limit; default 10485760)
