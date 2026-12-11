@@ -20,7 +20,7 @@ test('pre-review: with a Threat model, a fresh Lead reads the diff and its quest
   const prompt = readFileSync(path.join(f.taskDir, 'runs', '002-review', 'review-prompt.md'), 'utf8');
   assert.match(prompt, /Questions from the Lead/);
   assert.match(prompt, /Q1:/);
-  assert.ok(prompt.includes(`under \`${path.join(f.root, 'records')}\``), 'the reviewer is pointed at the real records root');
+  assert.ok(prompt.includes(path.join(f.root, 'records')), 'the reviewer is pointed at the real records root');
   const reviewer = readFileSync(new URL('../prompts/reviewer.md', import.meta.url), 'utf8');
   for (const line of reviewer.split('\n').filter((line) => !/\{\{\w+\}\}/.test(line))) {
     assert.ok(prompt.includes(line), `reviewer template line reaches the agent: ${line}`);

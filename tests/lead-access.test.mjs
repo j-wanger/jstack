@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeF
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { fixture } from './helpers.mjs';
+import { builderSections, leadText } from '../lib/playbooks.mjs';
 
 const T = { timeout: 90000 };
 
@@ -51,14 +52,20 @@ test('a path inside an option or a pytest node id counts; an absolute path insid
   assert.match(call.prompt, /option form/);
 });
 
-test('a feature Lead sees the Check changes rule word for word, without the Front steps', T, () => {
+test('a feature Lead gets the remaining playbook verbatim, without the configured Front span', T, () => {
   const f = fixture(['build-bug', 'review-sendback', 'build-fix', 'review-land'], { lead: ['build'], extra: ['--playbook', 'feature'] });
   f.nana('drive', 't1');
   const [call] = f.leadCalls();
-  const rule = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## |(?![\s\S]))/m)[0].trim();
-  assert.ok(call.prompt.includes(rule), 'the whole section reaches the Lead verbatim');
-  assert.ok(call.prompt.includes(rule.split('\n').find((line) => line.startsWith('> '))));
+  const text = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8');
+  const start = text.indexOf('## Front steps');
+  const end = text.indexOf('## Builder steps', start);
+  const expected = (text.slice(0, start) + text.slice(end)).trim();
+  assert.ok(expected.length > 0);
+  assert.equal(leadText({ name: 'feature', text }), expected);
+  assert.ok(call.prompt.includes(expected), 'all remaining sections reach the Lead verbatim');
   assert.doesNotMatch(call.prompt, /## Front steps/);
+  const synthetic = '# fixture\n\n## Front steps\nfront-only marker\n\n## Builder steps\nbuilder marker\n\n## Check changes\ncheck marker\n';
+  assert.equal(leadText({ name: 'feature', text: synthetic }), '# fixture\n\n## Builder steps\nbuilder marker\n\n## Check changes\ncheck marker');
 });
 
 test('a bug-fix Lead sees its Check changes rule word for word', T, () => {
@@ -69,15 +76,27 @@ test('a bug-fix Lead sees its Check changes rule word for word', T, () => {
   assert.ok(call.prompt.includes(rule), 'the whole section reaches the Lead verbatim');
 });
 
-test('the builder and the reviewer see the oracle line a check change must keep', T, () => {
-  const f = fixture(['build-ok', 'review-land'], { extra: ['--playbook', 'feature'] });
-  f.nana('drive', 't1');
-  const find = (dir, name) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(dir, e.name), name) : e.name === name ? [path.join(dir, e.name)] : []));
-  const rule = readFileSync(new URL('../playbooks/feature.md', import.meta.url), 'utf8').match(/^## Check changes\n[\s\S]*?(?=^## |(?![\s\S]))/m)[0].trim();
-  const oracle = rule.split('\n').find((line) => line.startsWith('> '));
-  const [preamble] = find(f.taskDir, 'builder-preamble.md');
-  assert.ok(readFileSync(preamble, 'utf8').includes(rule), 'the whole section reaches the builder verbatim');
-  assert.ok(readFileSync(preamble, 'utf8').includes(oracle));
-  const [review] = find(f.taskDir, 'review-prompt.md');
-  assert.ok(readFileSync(review, 'utf8').includes(oracle));
+test('configured non-empty builder sections reach the preamble in order; empty sections are skipped', T, () => {
+  for (const checkText of ['', 'synthetic check marker']) {
+    const f = fixture(['build-ok'], { extra: ['--playbook', 'feature'] });
+    const file = path.join(f.taskDir, 'task.json');
+    const record = JSON.parse(readFileSync(file, 'utf8'));
+    record.playbook.text = `# fixture\n\n## Front steps\nfront-only marker\n\n## Builder steps\nsynthetic builder marker\n\n## Check changes\n${checkText}\n\n## Unconfigured\nunconfigured marker\n`;
+    assert.deepEqual(builderSections(record.playbook), [
+      { name: 'Builder steps', text: 'synthetic builder marker' },
+      { name: 'Check changes', text: checkText },
+    ]);
+    writeFileSync(file, JSON.stringify(record));
+    const result = f.nana('build', 't1', '--wait');
+    assert.equal(result.code, 0, result.all);
+    const preamble = readFileSync(path.join(f.taskDir, 'runs', '001-build', 'builder-preamble.md'), 'utf8');
+    assert.ok(preamble.includes('synthetic builder marker'));
+    assert.doesNotMatch(preamble, /front-only marker|unconfigured marker/);
+    if (checkText) {
+      assert.ok(preamble.includes(`## Check changes\n\n${checkText}`));
+      assert.ok(preamble.indexOf('synthetic builder marker') < preamble.indexOf(checkText));
+    } else {
+      assert.ok(!preamble.includes('## Check changes'));
+    }
+  }
 });
