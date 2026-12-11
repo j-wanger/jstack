@@ -1,6 +1,6 @@
 Stop: {{STOP}} (record {{RUN}}){{CONFIRMATION}}
 Task {{TASK}}. Worktree (your cwd): {{WORKTREE}}. Base {{BASE}} @ {{BASE_REV}}; tip {{TIP}}.
-Budget used: builds {{BUILDS}}, reviews {{REVIEWS}}. Only the owner raises a budget.
+Budget used: builds {{BUILDS}}, reviews {{REVIEWS}}.
 Declared checks: {{CHECKS}}{{CHECK_FILES}}
 
 {{SAFETY}}

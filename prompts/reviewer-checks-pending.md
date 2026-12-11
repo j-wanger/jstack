@@ -1,1 +1,1 @@
-The coordinator runs these project checks at this revision before it accepts it: {{LISTED}}.{{BASE_LINE}} You need not run them yourself.
+The coordinator runs these project checks at this revision before it accepts it: {{LISTED}}.{{BASE_LINE}}

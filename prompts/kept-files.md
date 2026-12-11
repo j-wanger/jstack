@@ -1,1 +1,1 @@
-Reviewer files kept (copy each to its checkout path in your worktree before running it; it uses relative imports): {{LISTED}}{{OMITTED}}
+Reviewer files kept: {{LISTED}}{{OMITTED}}
