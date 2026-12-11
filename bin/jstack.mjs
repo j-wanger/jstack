@@ -34,7 +34,8 @@ const USAGE = `usage: jstack <command> [options]
   plan check <plan.md> [--request <file>] [--json]
                               check outcome journeys, evidence and request sentence coverage
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
-        [--plan <plan.md> --row <id>] (plan defaults to <trace dir>/plan.md)
+        [--plan <plan.md>] [--row <id>] (plan defaults to <trace dir>/plan.md; row plans require --row)
+        [--landed <depRow>=<commit>]... [--reason "owner <date>: <words>"]
         [--done "<cmd>"]... (--harm "<cmd>"... | --no-harm "<why>") [--accept "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
         --playbook ${[...playbookNames(), 'none'].join('|')} [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
@@ -44,7 +45,8 @@ const USAGE = `usage: jstack <command> [options]
                               create the task record, copy the brief, create the task worktree;
                               --trace refuses unless \`trace check\` passes on <dir>/trace.md and
                               <dir>/plan.md, then copies the trace files into the record;
-                              --no-data records why no output reads data and adds it to the brief
+                              --no-data records why no output reads data and adds it to the brief;
+                              --landed records an owner-accepted dependency already on the base branch
   build <task> [--message "..."] [--wait]
                               launch the pi builder (first build, or a repair from review/check evidence)
   gate <task>                 run the base checks once before the first build; print each done
@@ -130,7 +132,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 async function cmdStart(argv) {
-  const o = parse(argv, { plan: 'str', row: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', landed: 'list', reason: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   const choices = [...playbookNames(), 'none'];
   if (!choices.includes(o.playbook)) throw new Error(`start needs --playbook ${choices.join('|')}${o.playbook === undefined ? '' : `; unknown playbook ${JSON.stringify(o.playbook)}`}; none keeps read-only, no-base-gate behaviour`);
@@ -164,18 +166,38 @@ async function cmdStart(argv) {
   if (base.startsWith('jstack/')) throw new Error(`${base} is another task's branch; depend on that task and wait for it to land, or pass --base <real branch>`);
   const baseRev = git(top, ['rev-parse', '--verify', `refs/heads/${base}^{commit}`]);
   await validateHarmStart({ repo: mainCheckout, worktree: top, baseRev, checks, doneChecks: declaredDone, harmCases, acceptCases, budget: { checkSecs: int(o['check-secs'], 'check-secs', 1800) } });
-  if (o.plan !== undefined && o.row === undefined) throw new Error('--plan needs --row <id>');
+  const selectedPlan = o.plan ? path.resolve(o.plan) : o.trace ? path.resolve(o.trace, 'plan.md') : null;
+  if (selectedPlan && o.row === undefined) {
+    const rows = planRows(readFileSync(selectedPlan, 'utf8')).map((r) => r.id).filter(Boolean);
+    if (rows.length || o.plan !== undefined) throw new Error(`start needs --row <id> for ${selectedPlan}; row ids: ${rows.join(', ') || '(none)'}`);
+  }
+  if (o.landed?.length && o.row === undefined) throw new Error('--landed needs --row and a plan');
   const briefText = readFileSync(path.resolve(o.brief), 'utf8');
   let servedOutcomes;
   let outcomePlan;
   let dependsOn;
   let dependencies;
   let supersedable = [];
+  const landedDependencies = [];
   if (o.row !== undefined) {
-    outcomePlan = o.plan ? path.resolve(o.plan) : o.trace ? path.resolve(o.trace, 'plan.md') : null;
+    outcomePlan = selectedPlan;
     if (!outcomePlan) throw new Error('--row needs --plan <plan.md> or --trace <dir>');
     servedOutcomes = rowOutcomes(outcomePlan, o.row, briefText);
     dependencies = planRows(readFileSync(outcomePlan, 'utf8')).find((r) => r.id === o.row).dependsOn;
+  }
+  for (const value of o.landed ?? []) {
+    const match = /^([^=]+)=(.+)$/.exec(value);
+    if (!match) throw new Error(`invalid --landed ${value}; expected <depRow>=<commit>`);
+    const [, row, revision] = match;
+    if (!dependencies?.includes(row)) throw new Error(`--landed row ${row} is not in ${o.row}'s depends-on`);
+    if (landedDependencies.some((d) => d.row === row)) throw new Error(`duplicate --landed row ${row}`);
+    if (!/^owner\b/.test(o.reason ?? '')) throw new Error('--landed needs --reason "owner <date>: <words>"');
+    // Resolve in the selected repository, not the CLI's cwd or a task worktree's HEAD.
+    const resolved = git(mainCheckout, ['rev-parse', '--verify', '--end-of-options', `${revision}^{commit}`], { allowFail: true });
+    if (resolved.status !== 0) throw new Error(`--landed commit ${revision} does not resolve in ${mainCheckout}`);
+    const commit = resolved.stdout.trim();
+    if (git(mainCheckout, ['merge-base', '--is-ancestor', commit, `refs/heads/${base}`], { allowFail: true }).status !== 0) throw new Error(`--landed commit ${revision} is not on base ${base}`);
+    landedDependencies.push({ row, commit, reason: o.reason });
   }
   const title = briefText.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '') ?? 'task';
   const id = o.id ?? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task'}-${now().slice(0, 10)}`;
@@ -212,7 +234,7 @@ async function cmdStart(argv) {
   };
   const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases, acceptCases });
   const planRealpath = outcomePlan ? realpathSync(outcomePlan) : undefined;
-  if (outcomePlan) ({ dependsOn, supersedable } = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, row: o.row, dependencies, base }));
+  if (outcomePlan) ({ dependsOn, supersedable } = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, row: o.row, dependencies, base, landedDependencies }));
   const locked = [], marked = [];
   let record;
   try {
@@ -257,6 +279,7 @@ async function cmdStart(argv) {
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
     ...(servedOutcomes ? { plan: outcomePlan, planRealpath, row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
+    ...(landedDependencies.length ? { landedDependencies } : {}),
     budget,
     createdAt: now(),
   };
@@ -265,6 +288,7 @@ async function cmdStart(argv) {
   }
   writeJsonAtomic(paths.task, record);
   event(paths, 'created', { base, baseRev, worktree: record.worktree, brief: record.brief });
+  for (const dependency of landedDependencies) event(paths, 'dependency-landed', dependency);
     } catch (error) {
       // Once the successor is published it can build: keep its predecessors
       // superseded even if a later creation step (such as the event append) fails.
