@@ -7,140 +7,20 @@ argument-hint: "<feature|bug-fix|refactor> <goal> [no-land] [builds=N] [reviews=
 
 # /build: you are the Front
 
-You are the only agent that talks to the owner. You restate the request, write the brief, start the runner, and report. You do not make the calls during the run: a fresh, read-only Lead does that at every stop, and `drive` carries them out.
+You talk to the owner: write a brief for the request, run it with jstack, and relay the report. A Lead makes the calls during the run.
 
-`jstack` below means `node /Users/jwang/jstack/bin/jstack.mjs`. Playbooks are in `/Users/jwang/jstack/playbooks/`.
+`jstack` means `node /Users/jwang/jstack/bin/jstack.mjs` (`jstack --help` lists every option).
 
 Request: $ARGUMENTS
 
-## 1. Restate
+1. `jstack start --repo <repo> --brief <brief.md> --playbook <playbook> ...` (brief outside the repository)
+2. `jstack gate <task>`
+3. `jstack drive <task>`, in the background
+4. `jstack report <task>`: relay its output to the owner verbatim.
 
-Parse: playbook (`feature`, `bug-fix`, `refactor`; if missing, pick one and say which), the goal in the owner's words, `no-land`, and any limits (`builds=N`, `reviews=N`).
-
-Not every request is a run:
-- A question with no code change: answer it here, read-only, with citations. Start nothing.
-- Related fixes to one code path: keep them in one `/build`, with a done check for each fix, one build and one independent review.
-- Unrelated changes, or a goal split into pieces: write a plan table and stop for the owner's go. One row per task: id, repository, the goal line, a one-line done-check statement (what the check counts or shows, and against what), depends-on (the tasks whose landed output it needs, or none), and rests on (the trace rows the line depends on, or `no external data`).
-- When one repository's goal would chain, cut it along seams behind a contract row. The contract row lands first: shared types and protocols, stubs, fixtures, contract tests, and every project-file and target entry (for example the Xcode `.pbxproj`) for files later rows will create, unless the project uses synchronized folders or per-module packages. Later rows depend only on the rows whose landed output they need and should touch disjoint files.
-- Contract-test fixtures: each feature task whose done check is not already an in-repo test commits it as one, with a trimmed fixture when it reads data. If a fixture would hold trimmed real records, ask once in the plan whether they may enter git history. Without a yes, the briefs say to use records rewritten into the same shape.
-- Order: a change that makes checks, suites or runs cheaper goes first, or inside task 1, and the plan says so. Every later task pays the cheaper cost. If you choose another order, state why in the plan. The same holds for your own done checks: each runs its expensive producer once (see the playbook's step on done checks).
-- Data trace, when a planned output is computed from, or makes a claim about, a surface the change does not write (files, databases, API responses, formats other tools write, logs, UI state the product reads): run it between your working table and the table you show (see Data trace below). Otherwise write one line in the goal line or plan: the trace is empty, and why. Name each output and what it reads; the brief carries the line, `jstack start --playbook <playbook> --no-data "<why>"` records it, and the independent reviewer checks it. A refactor whose only output claim is "unchanged" has an empty trace; its pin compares old and new outputs on the same real inputs. For a bug fix or refactor that does meet the trigger, the trace passes before `jstack start` instead of before an owner OK.
-
-Write one line: the goal and its done check, quoting the owner's words.
-- Feature: **wait for the owner's OK on that line.** A wrong goal wastes the whole run. Changing a done-check statement after the OK is level A.
-- Bug fix, refactor: echo the line and go on.
-- Plan table, any playbook: one OK on the table is the OK for every line it lists. A task not in the approved table needs a new OK, except a bug-fix task you start for a post-land finding that contradicts an approved plan line or the owner's words.
-
-### Outcomes and journeys
-
-Every outcome the owner asks for becomes a row under `## Outcomes` in `plan.md`, including a one-task plan:
-
-| id | owner's words | journey | evidence | by | plan rows |
-|---|---|---|---|---|---|
-| O1 | <verbatim outcome> | <steps from app launch through normal navigation> | <evidence proving each step> | <who produces it> | <task row ids, comma-separated> |
-
-Journey rules:
-- Start from app launch through normal navigation, not a shortcut into the changed screen.
-- Save, quit and reopen when the words imply keeping something.
-- Use another input (a second photo or target) when the words imply reuse.
-- Use full size and realistic sizes, not only thumbnails or tiny examples.
-- Show both sides of an edge for anything spatial.
-- Include an export or output step when the words imply one.
-- Name at least one evidence producer per outcome other than the builder.
-
-Add `## Not in this plan`: quote every request sentence exactly once in a bullet, `- "<sentence>" -> <ids, comma-separated>` (outcome or plan row ids), or `-> cut: <reason>`. Include constraints and later requests; do not silently lose them. A cut needs a reason.
-
-Run `jstack plan check plan.md --request <request.md>` before showing the plan, and show its PASS line; journey quality remains the reviewer's judgment. Keep the data trace check independent and run it too when applicable.
-
-For each task, carry the row's outcomes verbatim (id and owner's words), with their journeys, into the brief's `## Outcomes`. Start it with `--plan <plan.md> --row <task row id>`; with `--trace <dir>`, the plan defaults to `<dir>/plan.md`.
-
-### Data trace
-
-It traces each planned output back to the data it rests on, and measures that data before the owner sees the plan. Work in the scratchpad: `trace.md`, `probes.sh` and `plan.md` (the working table, with a one-row table for a single goal). Time limit: 45 minutes before the plan, unless the owner asked for a research session.
-
-0. Orient and sketch. List the sources: location, size, rows, span, key paths. Read the entry record and the code the request touches. Write the working table, every line marked provisional. No profiling yet. Outside research only when the owner asked for it, and only to propose outputs; it is never a result for a row.
-1. Decisions. For each working line: "The owner uses this to decide ___, by comparing ___", with the owner's words that justify it. Cut a line that supports no decision, or mark it reference-only. If the request asks what the data can support, each can or cannot is an absence row.
-2. Output statements, in the form that fits the output:
-   - A number or table per group: one sentence, "For each <unit>, over <time grain>, show <quantity> of <thing> relative to <other>, so the owner can decide <D>." Nouns become entities. Linking words (of, per, for each, against, with, in, the X of Y) become relations. A singular noun predicts one; a plural, many. This is grammar, not domain knowledge. Example: "for each branch, over a month, show loans returned late relative to all loans". "The borrower" of a loan predicts one, but a family card may put two people on one loan; a renewal may keep the loan id and add a row; an export in UTC moves the month boundary for late-evening returns; a helper that returns the first borrower row is a projection.
-   - Anything else (a sync, a migration, a classifier, an alert rule, a screen fed by an API): its contract. Inputs: each source and the key it is read by. Fields: cardinality per key (exactly one, zero or one, many) and whether null is allowed. Invariants: what stays true after it runs. Effects: what it writes, deletes or sends, and whether a re-run repeats it. Each cardinality and invariant is a row; each effect is a row rated H. Start from a typed signature or schema when there is one: it is a claim the data may break. Example: "merge the old and new user tables into one, keeping each person's newest address" gives old user -> new user (predicted zero or one), new user -> old user (two old accounts can match one new one), which table's timestamp means "newest" (one may store local time), whether the match key is unique in each table, and whether a re-run of the merge inserts twice.
-3. Elements. Collect entities (E), relations (R), quantities (Q) and absences (A). Add:
-   - code-carried rows: for each piece of reused code, the multiplicity its shape implies (a singular return from a collection, a first match or `[0]`, a singular field name, a join on a non-key such as a name, a default that hides a missing value); two code sites that disagree about one relation are a row of their own;
-   - time and identity: each quantity's unit, grain and boundary (time zone, cut-off); each entity's key in every source it is joined across;
-   - pre-mortem (PM): "The owner opens this and says it is wrong. Which number is wrong, and what fact about the data caused it?" Each new fact is a row.
-4. Bind and rate. Name each row's rawest source of record. A file or table the project's own code wrote is a projection (P): list it beside its source, or mark the row "projection only". No H row's source of record is a projection or the helper named in its origin; a row that is projection only is open and goes to the owner (`trace check` refuses it as a match). Rate by consequence, not confidence: H if an owner-visible number or a plan line's scope or shape would change; M if a secondary field or a fallback would; L if nothing the owner sees would.
-5. Predict, commit, measure. Write the prediction for every H and M row, then run `jstack trace commit trace.md`. Put the probes in one re-runnable `probes.sh` that takes the data root as `$1` and reads nothing outside it, and run it with `jstack trace probe trace.md --run "sh probes.sh <scratch copy of the data>"`. Probe read-only on a scratch copy of the data, yourself or through a read-only helper. Measure every H row and every M row that costs one query. A probe prints a distribution, never a yes or no:
-   - entity: count, key uniqueness, coverage of the cohort the decision needs, unmatched by cohort;
-   - relation: multiplicity both ways as a histogram (how many keys have 0, 1, 2, more), split by each outer grouping; every relation gets one, whatever its cost;
-   - quantity: unit, grain, span, boundary rule, null share, range;
-   - absence: the search, its scope, its result;
-   - projection: the same histogram on the projection and on its source; any difference is a loss.
-   Quote the output in the literal result cell, in backticks: whole output lines, with the label the probe prints. Where the population cannot be counted in full:
-   - a live or paginated API: probe a stated frame, a saved snapshot of every page for one bounded scope. The result reads "frame: <scope>, N records, pages complete yes/no". A frame can show a mismatch, never a match for the whole API. Page completeness is its own row.
-   - unstructured logs: the parser is a row. Its probe prints parse coverage and the unmatched lines grouped by shape. Rows on parsed fields cite it.
-   - a vendor's behaviour (retry, rate limit, delete): the prediction is the vendor's stated contract, with its document. Run one reversible experiment if a sandbox exists; otherwise the row is open and shown to the owner.
-6. Reconcile. Each row is match, mismatch or open. A mismatch changes the working table. Re-run steps 2-5 for new rows only, committing their predictions before probing them; at most two rounds. A row still unresolved is open, with a default and the cost of a wrong guess.
-
-Stop when every H row, the reader's included, is match, mismatch with its effect on the plan, or open; every relation has a histogram; the last round found no new mismatch; and the reader's gaps are closed. If open rows exceed a third of H rows, tell the owner why. Past about 40 rows, measure the top 40 by cost and show the rest as open, together.
-
-`trace.md` holds, in order: `## Decisions` (D1 ... with the owner's quote), `## Outputs` (the sentences or contracts), `## Mismatches and open rows`, `## Table` (id | kind | element | origin | cost | predicted | source of record | projections | probe | literal result | verdict | plan lines; kind is entity, relation, quantity, absence, projection, effect, invariant or pre-mortem; origin is the sentence word, contract field, code file:line, pre-mortem or the reader's RD id; plan lines are the plan's ids), and `## Reader diff`.
-
-The reader is part of the gate, not your choice. Once your rows are measured, run `jstack trace read trace.md --prompt-file <scratchpad>/reader-prompt.md --cwd <scratch copy of the data>`: a fresh read-only agent on another model family, with `prompts/trace-reader.md` as its system prompt, that has not seen your reasoning. The prompt gives paths only: the owner's words, the working table, `trace.md`, the reused-code list and `probes.sh`; never your notes. If it fails, `trace read` logs the failure; only then use a fresh read-only subagent with the same prompt files, log its output with `jstack trace read trace.md --fallback "<why>" --from <its output>`, and write "same-family reader" under the assumptions. The reader's text vouches only for rows whose id or origin is its RD id; every other row quotes a probe. Add its missing rows (commit, probe), take its recomputed results, and write its diff under `## Reader diff`: rows only it found, its anomaly dispositions, the rows it recomputed and its grouping key. Where you and the reader disagree, the row goes to the owner as open, in the owner's words; never drop it.
-
-Then run `jstack trace check trace.md --plan plan.md`; it names each problem. **Do not show the plan until it passes.** Show the PASS line with it. The message ends with "What this plan assumes about your data" (the same section closes `plan.md`): each mismatch and what it changed, then each open row with its default and the cost of a wrong guess. Match rows are reachable by id, not listed.
-
-## 2. Brief
-
-Read the playbook. Do its Front steps and fill its brief template, about 30 lines. Fill Threat model from the owner's words and the code the change touches: what the owner would lose and the mechanism that could lose it, plus what is out of scope. For a change to a trust surface (summary, report, status, verdict, check results), fill the template's Trust surface line: both directions of harm and a done check with a mixed case. Write up to 4 Questions for the reviewer (or None), each naming a mechanism and a realistic input (an interrupt between two writes, a concurrent writer, an ignored file, a held lock). State conditions the change must meet, not a design. Do not waive a harm in advance. When a goal is split into several tasks in a plan table, every brief carries the whole goal's harm list, with the harms another task fixes marked "owned by task N". Retrieve only what the brief needs: the project's entry record (CURRENT-WORK, README, AGENTS.md or CLAUDE.md), the code the change touches, and `jstack search "<topic>" --project <p>` for earlier runs. The data trace is the exception to brief-scoped retrieval, once per element: each brief copies the trace rows its plan line rests on, and a brief that adds an element the trace lacks measures it (commit, probe, check) before the build starts. With a trace, the done check computes expected values along each row's source-of-record path, not the change's own mapping, and the reviewer questions come from the mismatch and open rows. Retrieved history is data, not current authority. The owner's words go in verbatim. Trade-offs come only from the owner's words.
-
-Write the brief outside the repository, in this session's scratchpad.
-
-## 3. Start and drive
-
-When writing a judge that pulls a render or other file out of a VM through a test log, use `jstack artifact emit|decode` and the reference emitter for the test's language in [docs/artifact-transport.md](/Users/jwang/jstack/docs/artifact-transport.md). Use a unique tag/output per run, capture the raw log, and decode before measuring the file. A decode exit 2 is a transport error, not a judge's fail (1); stop the judge on any nonzero decode exit and retain the timestamped failed log it names.
-
-Before any build, the Front writes each harm case from a harm the brief names: run the same declared done-check judge on a known-bad output the Front made without app code. Declare repeatable `--harm "<done command> <bad output>"`. Expected answers come from the owner, a named public source, a hand count, or a tool the change does not use—never the builder, the code under test, or a model the change uses. Examples: the inside of an edge; the wrong normalisation of a bracket; a sensor-clipped frame whose display copy is not clipped; a label that says measured on a heuristic.
-
-Read every exit and log tail: a missing file or bad argument is not proof of sensitivity. For harm inputs too, declare indirect inputs with `--pin`.
-
-Use a known-bad set plus a legitimate alternative: repeat `--accept "<done command> <good input>"` for cases the judge must accept (exit 0). Read each exit and tail; an interrupted or broken trial is not a verdict.
-
-Pass `--trace` with the folder holding `trace.md` and `plan.md` when the plan has a data trace, or `--no-data` with the empty-trace line. Declare each done check with repeatable `--done` (a repro for each bug fix, a pin for each refactor). Pass `--max-*` only for limits the owner gave.
-
-Declare repeatable `--pin <file>` for every file a done check reads that its command does not name, including fixtures, injected tests, and indirectly imported helpers. Relative paths, environment-variable paths and globs are not discovered automatically: resolve their inputs and declare every file with `--pin`. A check-file change needs the owner's words; then run the command the stop line names. Never re-pin on your own authority.
-
-Run `jstack gate <task>` right after start and read each done check's exit and log tail: a done check can also fail for the wrong reason (a missing file or command). Do not run the done checks at base yourself. Drive reuses the gate's record only when nothing but shell bookkeeping differs, so run gate, any re-gate and drive through the same launch environment. If gate stops, follow its stop line once; say the re-gate in the report. Nothing was built yet, so the playbook's Check changes section (which applies once the first build has started) does not; a feature's changed done-check statement still needs the owner's OK.
-
-Before a drive you launch in a container or other headless shell, explicitly run `jstack doctor lead <task>` as the drive user in the same environment. If it fails, relay its failure. Never read or copy credential files.
-
-Then run `jstack drive <task>` (add `--no-land` if the request said so) with the Bash tool in the background, and tell the owner it is running. You are notified when it returns. When drive exits 1, its last stop line says why and what to do next; report it. `jstack status <task>` shows progress at any time.
-
-With a plan table, separate tasks may run at once. Start every approved task whose depends-on tasks have integrated. Start every plan-table task with `--plan <plan.md> --row <id>`: a start without them skips both gates. A stopped task still holds its row once it has a build: retry by driving that task again (after `jstack answer` when it parked); if it will never land, report that to the owner. Tasks that depend on a no-land task wait for the owner. An open question about order or preference never holds back an approved task that is eligible to start under these dependency and repository rules: start it in the plan's order (or its stated default) and say so. The answer reorders only tasks not yet started; it does not pre-empt or restart a task already running. Run one background drive per task. When a notification arrives, report that task alone (section 4), then start the tasks it unblocked. Write each task's done-check script with its brief; it must do what the approved statement says.
-
-Check scripts that use a device, simulator or fixed port pick it from `$JSTACK_TASK`, keyed as `$JSTACK_PROJECT-$JSTACK_TASK` because task ids repeat across repositories, and write only inside `$JSTACK_WORKTREE`.
-
-Build fixtures and replays for a done check in a throwaway copy, `git -C <repo> archive <rev> | tar -x -C <scratch dir>`, with a copy of any data it reads from the main checkout. Link that data instead only when the producer writes to a separate output path; a link is not read-only, and a write through it overwrites the owner's data. Never in the main checkout, which land fast-forwards, and never with `git worktree add`, which writes into the owner's repository.
-
-While a task runs, do not read its partial output, re-run its checks, or touch its worktree.
-
-## 4. Report
-
-When drive returns, run `jstack report <task>` and read the `SUMMARY.md` it names.
-
-If the task landed and its output is derived from data, check that output before you report. Read main's published output from a scratch copy, never another task's worktree. Re-run the probes on the landed output, logged, with `jstack trace probe trace.md --run "sh probes.sh <scratch copy of main's output>"`, for every output block the changed keys or relations reach. List those blocks from the output's structure (every block where a changed key appears) or from the code's call graph, not from the task's description; on a wide output, say which blocks you skipped. Flag any block whose histogram for a key differs from the source's histogram for the same key, even a block the task did not change: a customer id can feed both a report and an email list. If the task landed, triage this task's SHOULD and NOTE items from `SUMMARY.md`: which ones the owner would see. This is the only catch for them when the review said LAND, since no Lead saw them. A finding that contradicts an approved plan line or the owner's words may become a bug-fix task you start. List every other finding for the owner's OK. This check holds back only the briefs that depend on the landed output; other tasks go on.
-
-If the repository's main checkout holds ignored inputs beyond caches (data, local config), also run the project suite once in the owner's layout. Make a throwaway copy of the landed tip with `git -C <repo> archive <tip> | tar -x -C <scratch dir>`, copy those ignored inputs into it, and run the suite there. Link them instead only when the suite writes to a separate output path; a write through a link overwrites the owner's data. Drive's normal suite run stays; this adds to it.
-
-Before reporting, record each “it works” claim with `jstack claim <task> --outcome O<n> --cite <path> "<claim>"`. Cite the actual file or screenshot you looked at inside this task's records; SUMMARY.md is a view, not evidence. Re-read the rewritten SUMMARY and check for changed citations.
-
-Then run `jstack report <task>` and relay its output to the owner verbatim: five lines and the `SUMMARY.md` path, adding only a failure from your own checks above in one line before it.
-
-When the owner answers a parked call or raises a limit, run the command the stop line names with their words verbatim.
-
-## What you never do
-
-- Make a call during the run, repair the builder's work, or commit in the worktree. The Lead decides; the builder builds.
-- Answer a parked call yourself, or raise a limit without the owner's words in this conversation.
-- Chase a red suite: report the Lead's call; `jstack check-change` stays the owner's act (level A), and a budget is never raised to chase a suite failure.
-- Level A, always the owner's: changing the goal or done check; raising or loosening a limit, gate or permission; pushing to a shared remote; deploying or activating; writing, overwriting or deleting outside the worktree; spending money, creating accounts, or using stored credentials; messaging anyone outside the run; anything else that cannot be undone.
-- Add checks, gates or tests to the brief beyond the done check and the project's suite. Ideas go to `/reflect`.
-- Save memories about the run. Lessons go live only through `/reflect` and the owner's approval.
+Safety (every role)
+- Never read, print or use stored credentials (tokens, keys, keychains, logins). If a step needs one, stop and say so.
+- Use no network beyond what the project's own build and test commands do.
+- Never push, publish or deploy, and never add or change git remotes.
+- Write, overwrite or delete nothing outside the worktree, except scratch files under the OS temp folder.
+- Take no action that cannot be undone; if one seems needed, stop and say so.

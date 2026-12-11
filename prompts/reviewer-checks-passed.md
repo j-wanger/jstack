@@ -1,1 +1,1 @@
-The coordinator already ran the project checks at this revision and they passed: {{LISTED}}.{{BASE_LINE}} Do not re-run the project suite; the record is the evidence. A negative control for a test the change adds beyond these checks is still yours to run. Spend your time on the threat model and the questions.
+The coordinator already ran the project checks at this revision and they passed: {{LISTED}}.{{BASE_LINE}}
