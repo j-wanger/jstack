@@ -335,8 +335,9 @@ test('start takes exactly one of --trace or --no-data; --trace refuses a failing
   const refused = f.nana(...base, '--id', 't2', '--trace', w.dir);
   assert.notEqual(refused.code, 0); assert.match(refused.all, /does not pass `jstack trace check`; start refused/);
   assert.ok(!existsSync(path.join(f.root, 'records', 'proj', 't2')), 'nothing is created for a refused trace');
-  writeFileSync(w.p, PLAN);
-  const ok = f.nana(...base, '--id', 't2', '--trace', w.dir);
+  writeFileSync(w.p, `${PLAN}\n## Outcomes\n\n| id | owner's words | journey | evidence | by | plan rows |\n|---|---|---|---|---|---|\n| O1 | Rename the export button. | Open export; read button | screenshot | reviewer | t2 |\n`);
+  appendFileSync(f.brief, '\n## Outcomes\n- O1: "Rename the export button."\n');
+  const ok = f.nana(...base, '--id', 't2', '--trace', w.dir, '--row', 't2');
   assert.equal(ok.code, 0, ok.all);
   const kept = path.join(f.root, 'records', 'proj', 't2', 'trace');
   for (const name of ['trace.md', 'trace.md.jsonl', 'trace.md.reader.md', 'probes.sh', 'plan.md', path.join('trace.md.probes', '001.txt')]) assert.ok(existsSync(path.join(kept, name)), name);
