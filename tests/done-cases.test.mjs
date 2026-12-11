@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { caseDecision, countCases, sumCases, caseProblem } from '../lib/done-cases.mjs';
+import { caseDecision, countCases, countBufferCases, sumCases, caseProblem } from '../lib/done-cases.mjs';
 import { fixture } from './helpers.mjs';
 
 // Origin: C brief, Declare minimums and threat model.
@@ -24,6 +24,37 @@ test('anchored case lines retain outcomes, exclude suite entries, and sum one ru
   assert.match(caseProblem(total, { pos: 3, neg: 2 }), /2 \[pos\].*1 \[neg\].*pos=3, neg=2/);
 });
 
+// Origin: review 003 MUST 1 and Lead build 3 instruction: bounded Buffer decoding.
+test('Buffer counting matches string counting across line endings and long non-case lines', () => {
+  for (const log of [
+    '', 'ok [pos] final', 'FAIL [neg] final\r\n',
+    '\t ok [pos] first\r\nFAIL [neg] second\r\nok [neg] final',
+    `${'x'.repeat(200000)}\nok [pos] after long line\nFAIL [neg] final`,
+    `ok [pos] ${'x'.repeat(200000)}\nFAIL [neg] final`,
+  ]) assert.deepEqual(countBufferCases(Buffer.from(log)), countCases(log));
+});
+
+test('Buffer counter decodes only bounded line views, never the whole buffer', () => {
+  const bytes = Buffer.from(`ok [pos] first\n${'x'.repeat(200000)}\nFAIL [neg] last`);
+  const expected = countCases(bytes.toString('utf8'));
+  bytes.toString = () => { throw new Error('whole-buffer decoding forbidden'); };
+  const subarray = bytes.subarray.bind(bytes);
+  let decodes = 0;
+  bytes.subarray = (start, end) => {
+    const view = subarray(start, end);
+    const decode = view.toString.bind(view);
+    view.toString = (...args) => {
+      assert.ok(view.length <= 64 * 1024, 'each decoded view is bounded');
+      assert.ok(view.length < bytes.length, 'not a whole-buffer view');
+      decodes++;
+      return decode(...args);
+    };
+    return view;
+  };
+  assert.deepEqual(countBufferCases(bytes), expected);
+  assert.equal(decodes, 3);
+});
+
 test('full logs satisfy base gate; a short exit-zero tip fails; reruns never double counts', { timeout: 60000 }, () => {
   const f = fixture([], { extra: ['--min-cases', 'pos=2,neg=1'], checks: ["printf 'FAIL [pos] a\\nFAIL [pos] b\\nok [neg] c\\n'; test ! -f feature.txt"] });
   assert.equal(f.nana('gate', 't1').code, 0);
@@ -42,6 +73,8 @@ test('full logs satisfy base gate; a short exit-zero tip fails; reruns never dou
     const task = JSON.parse(readFileSync(path.join(f.root, 'records/proj/t2/task.json'), 'utf8'));
     const record = JSON.parse(readFileSync(path.join(f.root, 'records/proj/t2/checks', `${task.baseRev}.json`), 'utf8'));
     assert.equal(record.pass, false);
+    assert.equal(record.results[1].cases, undefined, 'suite output is not case-counted');
+    assert.deepEqual(record.results[0].cases, { pos: { ok: 0, FAIL: 0 }, neg: { ok: 1, FAIL: 0 } });
     assert.deepEqual(record.doneCases, { pos: { ok: 0, FAIL: 0 }, neg: { ok: 1, FAIL: 0 } });
     assert.match(f.nana('status', 't2').all, /done cases: 0 pos \/ 1 neg/);
     assert.match(f.nana('report', 't2').all, /done cases: 0 pos \/ 1 neg/);

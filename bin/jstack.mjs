@@ -386,6 +386,7 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
   }
   const shortage = caseProblem(sumCases(r.results, entries), record.minCases);
   if (shortage) {
+    out(shortage);
     event(paths, 'base-gate', { revision: record.baseRev, reason: shortage });
     return shortage;
   }
