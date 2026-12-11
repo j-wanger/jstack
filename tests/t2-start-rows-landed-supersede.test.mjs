@@ -66,11 +66,11 @@ function main() {
 
   const PLAN = `# Plan
 
-| id | repository | goal | done check | depends-on | rests on |
-|---|---|---|---|---|---|
-| T7 | /repo | seven | true | none | no external data |
-| T8 | /repo | eight | true | T7 | no external data |
-| T9 | /repo | nine | true | none | no external data |
+| id | repository | goal | done check | depends-on | rests on | promises |
+|---|---|---|---|---|---|---|
+| T7 | /repo | seven | true | none | no external data | none |
+| T8 | /repo | eight | true | T7 | no external data | none |
+| T9 | /repo | nine | true | none | no external data | none |
 
 ## Outcomes
 
