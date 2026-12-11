@@ -33,8 +33,11 @@ test('SUMMARY shows evidence per outcome and what was looked at; outside citatio
 
   const s = readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
   const out = section(s, 'Outcomes and evidence');
-  const o1 = out.slice(out.indexOf('O1'), out.indexOf('O2'));
-  const o2 = out.slice(out.indexOf('O2'));
+  const o1Start = out.search(/^### O1: /m);
+  const o2Start = out.search(/^### O2: /m);
+  assert.ok(o1Start >= 0 && o2Start > o1Start, 'SUMMARY must contain ordered O1 and O2 outcome headings');
+  const o1 = out.slice(o1Start, o2Start);
+  const o2 = out.slice(o2Start);
   assert.ok(o1.includes('test -f feature.txt'), 'O1 does not show the check its evidence names');
   assert.match(o1, /pass/i, 'O1 does not show the check result');
   assert.ok(o1.includes('A4-CLAIM feature exists') && o1.includes(cite), 'O1 does not show the claim with its cited path');
