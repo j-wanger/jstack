@@ -2,10 +2,44 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { commandEnv } from '../lib/command-budget.mjs';
 import { fixture } from './helpers.mjs';
 
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const latest = f => json(path.join(f.taskDir, 'checks', `${f.wg('rev-parse', 'HEAD')}.json`));
+
+test('budget shims support .mjs, .js and plain names beneath a module package', () => {
+  const names = ['xcm.mjs', 'xcj.js', 'xcb'];
+  const f = fixture([], { extra: names.flatMap(name => ['--command-budget', `${name}=2`]) });
+  writeFileSync(path.join(f.root, 'package.json'), '{"type":"module"}\n');
+  const bin = path.join(f.root, "real ' commands");
+  const dir = path.join(f.taskDir, "run ' with spaces");
+  mkdirSync(bin);
+  for (const name of names) writeFileSync(path.join(bin, name), '#!/bin/sh\nprintf "arg:<%s>\\n" "$@"\nprintf "env:<%s>\\n" "$PROBE_ENV"\n/bin/cat\nexit 7\n', { mode: 0o755 });
+  const env = commandEnv(json(path.join(f.taskDir, 'task.json')), dir,
+    { ...f.env, PATH: `${bin}${path.delimiter}${f.env.PATH}`, PROBE_ENV: 'unchanged value' }, true);
+  assert.equal(env.PATH.split(path.delimiter)[0], path.join(dir, 'command-shims'));
+  assert.ok(!env.PATH.split(path.delimiter).includes(path.join(dir, 'command-counters')));
+  assert.ok(names.every(name => existsSync(path.join(dir, 'command-counters', `${name}.shim.cjs`))));
+  const argv = ['a b', '', "single'quote", '$literal'];
+  for (const name of names) {
+    for (let call = 1; call <= 3; call++) {
+      const r = spawnSync(name, argv, { cwd: f.worktree, env, input: 'stdin\n', encoding: 'utf8' });
+      assert.equal(r.status, call <= 2 ? 7 : 2, `${name} call ${call}: ${r.stderr}`);
+      assert.equal(r.stdout, call <= 2 ? "arg:<a b>\narg:<>\narg:<single'quote>\narg:<$literal>\nenv:<unchanged value>\nstdin\n" : '');
+      assert.equal(r.stderr, call <= 2 ? '' : `jstack: ${name} budget for this build is used (2 of 2); commit and finish your report\n`);
+    }
+  }
+  const log = readFileSync(path.join(dir, 'commands.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(log.length, 9);
+  for (const name of names) {
+    const calls = log.filter(row => row.name === name);
+    assert.deepEqual(calls.map(row => row.argv), [argv, argv, argv]);
+    assert.deepEqual(calls.map(row => row.refused), [false, false, true]);
+    assert.ok(calls.every(row => Number.isFinite(Date.parse(row.time))));
+  }
+});
 
 test('checks fail fast without logs or reusable/red evidence for skipped commands; gate runs all', () => {
   const f = fixture([], { checks: ['test -f feature.txt', 'false', 'true'] });
