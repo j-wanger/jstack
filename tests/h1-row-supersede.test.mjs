@@ -32,11 +32,11 @@ const tmp = (prefix) => { const d = realpathSync(mkdtempSync(path.join(tmpdir(),
 
 const PLAN = `# Plan
 
-| id | repository | goal line | done check | depends on | rests on |
-|---|---|---|---|---|---|
-| A | /repo | a | a test | none | no external data |
-| B | /repo | b | b test | none | no external data |
-| C | /repo | c | c test | A | no external data |
+| id | repository | goal line | done check | depends on | rests on | promises |
+|---|---|---|---|---|---|---|
+| A | /repo | a | a test | none | no external data | none |
+| B | /repo | b | b test | none | no external data | none |
+| C | /repo | c | c test | A | no external data | none |
 
 ## Outcomes
 

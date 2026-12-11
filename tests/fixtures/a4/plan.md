@@ -1,8 +1,8 @@
 # Plan
 
-| id | repository | goal line | done check | depends on | rests on |
-|---|---|---|---|---|---|
-| P1 | /repo | the feature file | feature test | none | no external data |
+| id | repository | goal line | done check | depends on | rests on | promises |
+|---|---|---|---|---|---|---|
+| P1 | /repo | the feature file | feature test | none | no external data | none |
 
 ## Outcomes
 

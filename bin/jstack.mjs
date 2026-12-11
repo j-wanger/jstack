@@ -22,7 +22,7 @@ import { recordClaim } from '../lib/claims.mjs';
 import { runAgent } from '../lib/agent.mjs';
 import { DEFAULT_READER, planRows, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
 
-import { checkPlan, rowOutcomes } from '../lib/plan.mjs';
+import { checkPlan, rowOutcomes, rowPromises } from '../lib/plan.mjs';
 import { ArtifactTransportError, decodeArtifact, emitArtifact } from '../lib/artifact.mjs';
 
 const USAGE = `usage: jstack <command> [options]
@@ -36,7 +36,7 @@ const USAGE = `usage: jstack <command> [options]
                               check outcome journeys, evidence and request sentence coverage
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
         [--plan <plan.md>] [--row <id>] (plan defaults to <trace dir>/plan.md; row plans require --row)
-        [--landed <depRow>=<commit>]... [--reason "owner <date>: <words>"]
+        [--landed <depRow>=<commit>]... [--cut "<promise>"]... [--reason "owner <date>: <words>"]
         [--done "<cmd>"]... [--land-check "<cmd>"]... [--command-budget <name>=<n>]... (--harm "<cmd>"... | --no-harm "<why>") [--accept "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
         --playbook ${[...playbookNames(), 'none'].join('|')} [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
@@ -68,6 +68,7 @@ const USAGE = `usage: jstack <command> [options]
                               explicitly test Lead sign-in (default 180 seconds); writes no task records
   answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
   claim <task> --outcome O<n> --cite <path> "<claim>"
+  claim <task> --promise "<promise>" --cite <path> "<claim>"
                               cite a file; outside files are copied into records (max 50 MiB)
                               SUMMARY.md is a view: cite the file it summarises instead
   report <task> [--json]      owner report: five lines and the SUMMARY path, relayed verbatim
@@ -136,7 +137,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 async function cmdStart(argv) {
-  const o = parse(argv, { plan: 'str', row: 'str', landed: 'list', reason: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', 'land-check': 'list', 'command-budget': 'list', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', landed: 'list', cut: 'list', reason: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', 'land-check': 'list', 'command-budget': 'list', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   const choices = [...playbookNames(), 'none'];
   if (!choices.includes(o.playbook)) throw new Error(`start needs --playbook ${choices.join('|')}${o.playbook === undefined ? '' : `; unknown playbook ${JSON.stringify(o.playbook)}`}; none keeps read-only, no-base-gate behaviour`);
@@ -179,6 +180,8 @@ async function cmdStart(argv) {
   }
   if (o.landed?.length && o.row === undefined) throw new Error('--landed needs --row and a plan');
   const briefText = readFileSync(path.resolve(o.brief), 'utf8');
+  if (o.cut?.length && o.row === undefined) throw new Error('--cut needs --row and a plan');
+  let servedPromises;
   let servedOutcomes;
   let outcomePlan;
   let dependsOn;
@@ -189,6 +192,7 @@ async function cmdStart(argv) {
     outcomePlan = selectedPlan;
     if (!outcomePlan) throw new Error('--row needs --plan <plan.md> or --trace <dir>');
     servedOutcomes = rowOutcomes(outcomePlan, o.row, briefText);
+    servedPromises = rowPromises(outcomePlan, o.row, briefText, o.cut, o.reason);
     dependencies = planRows(readFileSync(outcomePlan, 'utf8')).find((r) => r.id === o.row).dependsOn;
   }
   for (const value of o.landed ?? []) {
@@ -286,6 +290,7 @@ async function cmdStart(argv) {
     playbook, dataTrace,
     ...(servedOutcomes ? { plan: outcomePlan, planRealpath, row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
     ...(landedDependencies.length ? { landedDependencies } : {}),
+    ...(servedPromises ? { promises: servedPromises } : {}),
     budget,
     createdAt: now(),
   };
@@ -768,11 +773,11 @@ async function main() {
       return out('answered; the next Lead reads it in the decision log. Run `jstack drive` to continue.');
     }
     case 'claim': {
-      const o = parse(argv, { outcome: 'str', cite: 'str' });
+      const o = parse(argv, { outcome: 'str', promise: 'str', cite: 'str' });
       const ctx = ctxOf(o._[0]);
-      const c = recordClaim(ctx, { outcome: o.outcome, cite: o.cite, claim: o._.slice(1).join(' ') });
+      const c = recordClaim(ctx, { outcome: o.outcome, promise: o.promise, cite: o.cite, claim: o._.slice(1).join(' ') });
       writeSummary(ctx);
-      return out(`recorded claim ${c.outcome}: ${c.claim} — ${c.cite}`);
+      return out(`recorded claim ${c.promise ?? c.outcome}: ${c.claim} — ${c.cite}`);
     }
     case 'report': {
       const o = parse(argv, { json: 'bool' });

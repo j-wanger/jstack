@@ -1,10 +1,10 @@
 # Plan
 
-| id | repository | goal line | done check | depends on | rests on |
-|---|---|---|---|---|---|
-| P1 | /repo | camera and live tips | tips test | none | no external data |
-| P2 | /repo | editing with saved, reopenable edits | edit test | P1 | no external data |
-| P3 | /repo | styles applied to another photo | style test | P2 | no external data |
+| id | repository | goal line | done check | depends on | rests on | promises |
+|---|---|---|---|---|---|---|
+| P1 | /repo | camera and live tips | tips test | none | no external data | none |
+| P2 | /repo | editing with saved, reopenable edits | edit test | P1 | no external data | none |
+| P3 | /repo | styles applied to another photo | style test | P2 | no external data | none |
 
 ## Outcomes
 
