@@ -20,7 +20,7 @@ are read from the checkout.
 ## Use
 
 ```
-node bin/jstack.mjs start --playbook feature --repo <repo> --brief <brief.md> --no-data "<why>" --no-harm "<why>" --done "<cmd>" --check "<suite>"
+node bin/jstack.mjs start --playbook feature --repo <repo> --brief <brief.md> --no-min-cases "<why>" --no-data "<why>" --no-harm "<why>" --done "<cmd>" --check "<suite>"
 node bin/jstack.mjs gate <task>
 node bin/jstack.mjs drive <task>
 node bin/jstack.mjs report <task>
