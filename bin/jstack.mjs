@@ -9,6 +9,7 @@ import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, star
 import { checksEnvHash, checksHash, landChecksPassed, passed, redSuite, runChecks } from '../lib/checks.mjs';
 import { baseRuleText, captureHarmInputs, changedBaseText, hasBaseCases, harmFiles, harmKey, harmProblems, offendsAtBase, runChangedAtBase, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { parseCommandBudgets } from '../lib/command-budget.mjs';
+import { caseDecision, caseProblem, sumCases } from '../lib/done-cases.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, raiseCap, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
@@ -39,6 +40,9 @@ const USAGE = `usage: jstack <command> [options]
         [--landed <depRow>=<commit>]... [--cut "<promise>"]... [--reason "owner <date>: <words>"]
         [--done "<cmd>"]... [--land-check "<cmd>"]... [--command-budget <name>=<n>]... (--harm "<cmd>"... | --no-harm "<why>") [--accept "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
         --playbook ${[...playbookNames(), 'none'].join('|')} [--lead opus|sonnet|fable]
+        [--min-cases pos=N,neg=M | --no-min-cases "<why>"]
+                              feature/bug-fix require exactly one; whole numbers, at least one above 0.
+                              Done logs count lines: ok|FAIL [pos] (should act), [neg] (should not/refuse).
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
         [--session-max-bytes N] (builder session limit; default 10485760)
@@ -137,11 +141,12 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 async function cmdStart(argv) {
-  const o = parse(argv, { plan: 'str', row: 'str', landed: 'list', cut: 'list', reason: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', 'land-check': 'list', 'command-budget': 'list', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', landed: 'list', cut: 'list', reason: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', 'land-check': 'list', 'command-budget': 'list', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'min-cases': 'str', 'no-min-cases': 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   const choices = [...playbookNames(), 'none'];
   if (!choices.includes(o.playbook)) throw new Error(`start needs --playbook ${choices.join('|')}${o.playbook === undefined ? '' : `; unknown playbook ${JSON.stringify(o.playbook)}`}; none keeps read-only, no-base-gate behaviour`);
   if (o.playbook !== 'none') playbookConfig(o.playbook);
+  const minCases = caseDecision(o['min-cases'], o['no-min-cases'], o.playbook);
   if (o['build-secs'] !== undefined) {
     int(o['build-secs'], 'build-secs');
     process.stderr.write('warning: --build-secs is deprecated and ignored; use --no-progress-secs and --command-wait-secs\n');
@@ -287,7 +292,7 @@ async function cmdStart(argv) {
     checks, ...(landChecks.length ? { landChecks } : {}), ...(Object.keys(commandBudgets).length ? { commandBudgets } : {}), pins, harmCases, ...(acceptCases.length ? { acceptCases } : {}), ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...((o.done || landChecks.length) ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder, reviewer,
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
-    playbook, dataTrace,
+    playbook, dataTrace, minCases, noMinCases: o['no-min-cases'] ?? null,
     ...(servedOutcomes ? { plan: outcomePlan, planRealpath, row: o.row, outcomes: servedOutcomes, dependsOn } : {}),
     ...(landedDependencies.length ? { landedDependencies } : {}),
     ...(servedPromises ? { promises: servedPromises } : {}),
@@ -360,7 +365,7 @@ function gateRecord({ record, paths }) {
  */
 async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
   const { record, paths } = ctx;
-  if (!record.playbook && !gate && !hasBaseCases(record)) return null;
+  if (!record.playbook && !record.minCases && !gate && !hasBaseCases(record)) return null;
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
   let r;
@@ -383,6 +388,12 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
     }
   } else {
     out(`drive: base checks at ${record.baseRev.slice(0, 12)}${reused ? ` reused from \`jstack gate\` (ran ${reused.ranAt})` : ''}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
+  }
+  const shortage = caseProblem(sumCases(r.results, entries), record.minCases);
+  if (shortage) {
+    out(shortage);
+    event(paths, 'base-gate', { revision: record.baseRev, reason: shortage });
+    return shortage;
   }
   if (r.problems.length) return `base checks could not run cleanly: ${r.problems.join('; ')}; ${gate ? 'gate' : 'drive'} again to re-run them`;
   const acceptedHarm = harms.results.find((x) => x.exit === 0 && !x.timedOut && !x.signal && !x.error);

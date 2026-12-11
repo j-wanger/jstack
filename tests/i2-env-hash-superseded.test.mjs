@@ -477,7 +477,7 @@ describe('I-2', { concurrency: 32 }, () => {
     const brief = path.join(x.f.root, 'brief-A.md');
     writeFileSync(brief, ROW_BRIEF);
     const s = await stage(x.A, 'start', '--repo', x.f.repo, '--brief', brief, '--id', 't1b', ...NO_DATA, ...NO_HARM, '--check', x.suite.cmd,
-      '--playbook', 'feature', '--done', 'test -f feature.txt', '--plan', x.plan, '--row', 'A');
+      '--playbook', 'feature', '--no-min-cases', 'existing supersede fixture', '--done', 'test -f feature.txt', '--plan', x.plan, '--row', 'A');
     assert.match(s.out, /supersedes proj\/t1 \(never built\)/, `stage: t1b supersedes t1: ${s.all}`);
     assert.equal((await x.statusOf(x.A)).state, 'superseded', 'stage: t1 superseded');
     return x;

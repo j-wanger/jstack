@@ -75,7 +75,7 @@ function flakySuite(fails) {
 function rowFixture({ modes = ['build-ok', 'review-land'], suite = flakySuite(0), playbook = true, done = 'test -f feature.txt' } = {}) {
   const plan = path.join(tmp('h1 plan-'), 'plan.md');
   writeFileSync(plan, PLAN);
-  const pb = (on) => (on ? ['--playbook', 'feature', '--done', done] : ['--playbook', 'none']);
+  const pb = (on) => (on ? ['--playbook', 'feature', '--no-min-cases', 'existing row fixture', '--done', done] : ['--playbook', 'none']);
   const f = fixture(modes, { checks: [suite.cmd], extra: ['--plan', plan, '--row', 'A', ...pb(playbook)], brief: briefText('A') });
   made.push(f.root);
   const briefs = {};

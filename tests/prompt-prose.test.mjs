@@ -41,7 +41,7 @@ test('a stripped install with prompts reduced to slots and playbooks to headings
     delete env.NODE_TEST_CONTEXT;
     const outputs = [];
     const jstack = (...a) => { const r = spawnSync(process.execPath, [path.join(install, 'bin', 'jstack.mjs'), ...a], { env, encoding: 'utf8' }); outputs.push(r.stdout, r.stderr); return r; };
-    assert.equal(jstack('start', '--repo', repo, '--brief', path.join(tmp, 'brief.md'), '--id', 't1', '--no-data', 'x', '--no-harm', 'x', '--check', 'test -f feature.txt', '--playbook', 'feature').status, 0);
+    assert.equal(jstack('start', '--repo', repo, '--brief', path.join(tmp, 'brief.md'), '--id', 't1', '--no-data', 'x', '--no-harm', 'x', '--check', 'test -f feature.txt', '--playbook', 'feature', '--no-min-cases', 'existing prose fixture').status, 0);
     const drive = jstack('drive', 't1', '--no-land');
     assert.equal(drive.status, 0, drive.stdout + drive.stderr);
     assert.equal(jstack('agent', '--model', 'fake/m', '--mode', 'read', '--prompt', 'List the files.').status, 0);
