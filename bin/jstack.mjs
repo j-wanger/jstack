@@ -6,8 +6,9 @@ import * as path from 'node:path';
 import { NAME, removeEmptyTwin, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
-import { checksEnvHash, checksHash, passed, redSuite, runChecks } from '../lib/checks.mjs';
+import { checksEnvHash, checksHash, landChecksPassed, passed, redSuite, runChecks } from '../lib/checks.mjs';
 import { baseRuleText, captureHarmInputs, changedBaseText, hasBaseCases, harmFiles, harmKey, harmProblems, offendsAtBase, runChangedAtBase, runHarms, validateHarmStart } from '../lib/harm.mjs';
+import { parseCommandBudgets } from '../lib/command-budget.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, raiseCap, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
@@ -36,7 +37,7 @@ const USAGE = `usage: jstack <command> [options]
   start --repo <path> --brief <file> (--trace <dir> | --no-data "<why>") [--id <task>] [--base <branch>]
         [--plan <plan.md>] [--row <id>] (plan defaults to <trace dir>/plan.md; row plans require --row)
         [--landed <depRow>=<commit>]... [--reason "owner <date>: <words>"]
-        [--done "<cmd>"]... (--harm "<cmd>"... | --no-harm "<why>") [--accept "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
+        [--done "<cmd>"]... [--land-check "<cmd>"]... [--command-budget <name>=<n>]... (--harm "<cmd>"... | --no-harm "<why>") [--accept "<cmd>"]... [--pin <file>]... --check "<suite>" [--check "<suite>"]...
         --playbook ${[...playbookNames(), 'none'].join('|')} [--lead opus|sonnet|fable]
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
@@ -51,7 +52,9 @@ const USAGE = `usage: jstack <command> [options]
                               launch the pi builder (first build, or a repair from review/check evidence)
   gate <task>                 run the base checks once before the first build; print each done
                               check's and harm case's exit and log tail; drive reuses unchanged base evidence
-  check <task>                run the declared project checks at the exact committed tip
+  check <task> [--land]       run checks fail-fast at the exact committed tip; --land runs only land checks
+                              --land-check declares gate/landing-only done checks; --command-budget
+                              limits named commands per build (positive whole n); checks only count
   check-change <task> --reason "owner <date>: <words>"
                               re-pin check files with the owner's reason; refuses missing files or an active run
   review <task> [--again] [--wait]
@@ -133,7 +136,7 @@ const int = (v, name, def) => {
 const out = (s) => process.stdout.write(`${s}\n`);
 
 async function cmdStart(argv) {
-  const o = parse(argv, { plan: 'str', row: 'str', landed: 'list', reason: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
+  const o = parse(argv, { plan: 'str', row: 'str', landed: 'list', reason: 'str', trace: 'str', 'no-data': 'str', repo: 'str', brief: 'str', id: 'str', base: 'str', 'land-check': 'list', 'command-budget': 'list', done: 'list', harm: 'list', accept: 'list', 'no-harm': 'str', pin: 'list', check: 'list', builder: 'str', reviewer: 'str', lead: 'str', playbook: 'str', 'max-builds': 'str', 'max-reviews': 'str', 'session-max-bytes': 'str', 'build-secs': 'str', 'no-progress-secs': 'str', 'command-wait-secs': 'str', 'review-secs': 'str', 'check-secs': 'str', 'stall-secs': 'str' });
   if (!o.repo || !o.brief) throw new Error('start needs --repo and --brief');
   const choices = [...playbookNames(), 'none'];
   if (!choices.includes(o.playbook)) throw new Error(`start needs --playbook ${choices.join('|')}${o.playbook === undefined ? '' : `; unknown playbook ${JSON.stringify(o.playbook)}`}; none keeps read-only, no-base-gate behaviour`);
@@ -150,13 +153,15 @@ async function cmdStart(argv) {
     if (!traceCheck.ok) throw new Error(`the data trace in ${dir} does not pass \`jstack trace check\`; start refused:\n${traceCheck.problems.map((p) => `  ${p}`).join('\n')}`);
   }
   const suite = o.check ?? [];
-  const declaredDone = o.done ?? suite.slice(0, 1);
+  const landChecks = [...new Set(o['land-check'] ?? [])];
+  const commandBudgets = parseCommandBudgets(o['command-budget']);
+  const declaredDone = [...new Set([...(o.done ?? suite.slice(0, 1)), ...landChecks])];
   const harmCases = o.harm ?? [];
   const acceptCases = o.accept ?? [];
   validateHarms(declaredDone, harmCases, o['no-harm'], o.playbook);
   validateHarms(declaredDone, acceptCases, undefined, undefined);
   // One execution satisfies both declarations when a command is repeated; its done role wins.
-  const checks = o.done ? [...new Set([...declaredDone, ...suite])] : suite;
+  const checks = o.done || landChecks.length ? [...new Set([...declaredDone, ...suite])] : suite;
   if (!suite.length) throw new Error('declare the project checks with --check "<cmd>" (repeatable); acceptance needs passing project checks at the reviewed revision');
   const top = realpathSync(git(path.resolve(o.repo), ['rev-parse', '--show-toplevel']));
   const common = realpathSync(path.resolve(top, git(top, ['rev-parse', '--git-common-dir'])));
@@ -275,7 +280,7 @@ async function cmdStart(argv) {
   record = {
     schema: SCHEMA, id, project, repo: mainCheckout, base, baseRev, branch, worktree: realpathSync(worktree),
     brief: { source: path.resolve(o.brief), sha256: sha256(readFileSync(paths.brief)) },
-    checks, pins, harmCases, ...(acceptCases.length ? { acceptCases } : {}), ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...(o.done ? { doneChecks: [...new Set(declaredDone)] } : {}),
+    checks, ...(landChecks.length ? { landChecks } : {}), ...(Object.keys(commandBudgets).length ? { commandBudgets } : {}), pins, harmCases, ...(acceptCases.length ? { acceptCases } : {}), ...(harmInputs.length ? { harmInputs } : {}), ...(o['no-harm'] ? { noHarm: o['no-harm'].trim() } : {}), ...((o.done || landChecks.length) ? { doneChecks: [...new Set(declaredDone)] } : {}),
     builder, reviewer,
     lead: { ...DEFAULT_LEAD, ...(o.lead ? { model: o.lead } : {}) },
     playbook, dataTrace,
@@ -354,7 +359,7 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
   const reused = gate ? null : gateRecord(ctx);
   const files = gate ? checkFileHashes(record) : null;
   let r;
-  try { r = reused ?? await runChecks(ctx, { fresh, via: gate ? 'gate' : 'drive', repeat }); }
+  try { r = reused ?? await runChecks(ctx, { fresh, all: true, via: gate ? 'gate' : 'drive', repeat }); }
   catch (error) { refuseSuperseded(ctx); throw error; }
   refuseSuperseded(ctx);
   const entries = taskChecks(record);
@@ -384,11 +389,17 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
     event(paths, 'base-gate', { revision: record.baseRev, reason: harmStop });
     return harmStop;
   }
+  const greenLand = r.results.filter(x => record.landChecks?.includes(x.command) && passed(x));
+  if (greenLand.length) {
+    const why = greenLand.map(x => `land check \`${x.command}\` already passes at base; it must fail before the change`).join('; ');
+    event(paths, 'base-gate', { revision: record.baseRev, reason: why });
+    return why;
+  }
   if (!record.playbook) return null;
   const ok = (x) => x.exit === 0 && !x.timedOut;
   const suite = r.results.filter((x, i) => entries[i].role === 'suite');
   const name = record.playbook.name;
-  const offending = r.results.filter((x, i) => entries[i].role === 'done' && offendsAtBase(name, x));
+  const offending = r.results.filter((x, i) => entries[i].role === 'done' && !record.landChecks?.includes(x.command) && offendsAtBase(name, x));
   let why = null;
   if (offending.length) why = offending.map((x) => changedBaseText(ctx, x.command) ?? baseRuleText(name, x.command)).join('; ');
   const red = suite.filter((x) => !ok(x));
@@ -638,6 +649,17 @@ async function cmdDrive(ctx, o) {
         out(`drive: merged ${s.baseHead.slice(0, 12)} into task at ${tip.slice(0, 12)}`);
         continue;
       }
+      if (s.state === 'accepted' && fresh.record.landChecks?.length) {
+        const existing = readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.land.json`));
+        const c = landChecksPassed(fresh.record, existing, s.tip) ? existing : await runChecks(fresh, { land: true, via: 'drive', repeat: again });
+        s.landChecks = c;
+        out(`drive: land checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`);
+        if (!c.pass) {
+          const why = repair(fresh, s, { lead: `Land checks failed. Repair the change without weakening checks.\n\n${c.results.filter(x => !passed(x)).map(x => `$ ${x.command}\n${x.skipped ?? `exit ${x.exit}${x.timedOut ? ' (timed out)' : ''}; log ${x.log}\n${x.tail}`}`).join('\n\n')}` });
+          if (why) return stopped(why);
+          continue;
+        }
+      }
       if (s.state === 'accepted' && land) { const r = integrate(fresh); out(`drive: landed ${r.tip.slice(0, 12)} into ${r.base} (${r.method})`); continue; }
     } catch (error) {
       if (error.code === 'BASE_MOVED') return stopped(`${fresh.record.base} moved during land to ${error.baseHeadNow}; nothing landed; drive again (\`${again}\`)`);
@@ -714,9 +736,9 @@ async function main() {
     }
     case 'gate': return cmdGate(ctxOf(parse(argv, {})._[0]));
     case 'check': {
-      const o = parse(argv, {});
-      const r = await runChecks(ctxOf(o._[0]));
-      for (const x of r.results) out(`  ${x.exit === 0 ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
+      const o = parse(argv, { land: 'bool' });
+      const r = await runChecks(ctxOf(o._[0]), { land: Boolean(o.land) });
+      for (const x of r.results) out(x.skipped ? `  skipped (${x.skipped}) ${x.command}` : `  ${passed(x) ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
       for (const p of r.problems) out(`  problem: ${p}`);
       out(`checks ${r.pass ? 'PASS' : 'FAIL'} at ${r.revision}`);
       process.exitCode = r.pass ? 0 : 1;

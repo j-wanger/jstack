@@ -2,7 +2,7 @@
 // Fake pi for seam tests. Modes come from FAKE_PI_MODES (comma list, consumed in order via a
 // counter in FAKE_PI_STATE). Writes a session file with a system message like real pi.
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import * as path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -34,6 +34,16 @@ const commit = (file, text, msg) => { writeFileSync(file, text); g('add', '--', 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 switch (mode) {
+  case 'build-budget': {
+    const results = Array.from({ length: 3 }, () => {
+      const r = spawnSync('budget-probe', ['a b', ''], { input: 'stdin\n', encoding: 'utf8' });
+      return { code: r.status, out: r.stdout, err: r.stderr };
+    });
+    writeFileSync(path.join(state, `budget-${n}.json`), JSON.stringify(results));
+    const sha = commit('feature.txt', `feature ${n}\n`, `feature ${n}`);
+    console.log(`VERDICT: DONE\ncommit ${sha}`);
+    break;
+  }
   case 'build-ok': { const sha = commit('feature.txt', `feature ${n}\n`, `feature ${n}`); console.log(`VERDICT: DONE\ncommit ${sha}`); break; }
   case 'build-reported': {
     const sha = commit('feature.txt', `feature ${n}\n`, 'Add feature.txt for the summary repro');

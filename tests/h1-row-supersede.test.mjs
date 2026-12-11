@@ -428,14 +428,17 @@ test('7. a re-gate runs the suite fresh: a sibling row\'s stored green suite rec
 });
 
 test('8. a red suite record at baseRev written after the clear still counts: G-2\'s laundering rule blocks the first build', T, () => {
-  const x = baseGated({ fails: 1 });
+  const x = baseGated({ fails: 1, done: 'test "$H1_SUITE_ONLY" = 1' });
   const { f, suite } = x;
   const re = f.nana('gate', 't1');
   assert.equal(re.code, 0, `the re-gate is green: ${re.all}`);
   assert.equal(x.statusOf('t1').state, 'ready-to-build', 'stage: cleared');
   suite.setFails(3);
+  // Fail-fast requires the done check to pass before exercising the suite manually.
+  f.env.H1_SUITE_ONLY = '1';
   assert.equal(suiteResult(f.nana('check', 't1').all, suite), 'FAIL', 'stage: run 3 is red');
   assert.equal(suiteResult(f.nana('check', 't1').all, suite), 'pass', 'stage: run 4 is green');
+  delete f.env.H1_SUITE_ONLY;
   assert.equal(suite.count(), 4, 'stage: four suite runs');
   const d = f.nana('drive', 't1');
   assert.notEqual(d.code, 0, `drive built past a red→green suite pair at baseRev that no re-gate cleared: ${d.all}`);
@@ -597,10 +600,12 @@ test('control B (passes at base): a base-gated task without a row keeps "start a
 });
 
 test('control C (passes at base): with no re-gate, a red→green suite pair at baseRev still blocks the first build (G-2 laundering)', T, () => {
-  const x = rowFixture({ suite: flakySuite(1) });
+  const x = rowFixture({ suite: flakySuite(1), done: 'test "$H1_SUITE_ONLY" = 1' });
   const { f, suite } = x;
+  f.env.H1_SUITE_ONLY = '1';
   assert.equal(suiteResult(f.nana('check', 't1').all, suite), 'FAIL', 'stage: run 1 is red');
   assert.equal(suiteResult(f.nana('check', 't1').all, suite), 'pass', 'stage: run 2 is green');
+  delete f.env.H1_SUITE_ONLY;
   const d = f.nana('drive', 't1');
   assert.notEqual(d.code, 0, `drive built past a red→green suite pair at baseRev: ${d.all}`);
   assert.match(d.all, /the base is already red:.*later green check does not clear it/, `drive refuses laundered base evidence: ${d.all}`);

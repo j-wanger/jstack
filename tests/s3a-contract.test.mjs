@@ -185,7 +185,7 @@ const triageListing = (f) => { const d = path.join(f.taskDir, 'triage'); return 
 const registeredTrials = (f) => execFileSync('git', ['-C', f.repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).includes(`${path.sep}triage${path.sep}`);
 const checkRecord = (f, tip) => readJson(path.join(f.taskDir, 'checks', `${tip}.json`));
 const suiteResult = (f, s, tip) => checkRecord(f, tip).results.find((r) => r.command === s.command);
-const redResults = (f, tip) => checkRecord(f, tip).results.filter((r) => r.exit !== 0);
+const redResults = (f, tip) => checkRecord(f, tip).results.filter((r) => !r.skipped && r.exit !== 0);
 const onMain = (f, file) => { try { f.g('cat-file', '-e', `refs/heads/main:${file}`); return true; } catch { return false; } };
 const count = (text, needle) => text.split(needle).length - 1;
 const sibling = (f, name = 'sibling.txt') => { writeFileSync(path.join(f.repo, name), 'sibling\n'); f.g('add', name); f.g('commit', '-q', '-m', `sibling ${name}`); };
@@ -488,15 +488,14 @@ describe('S-3a', { concurrency: 4 }, () => {
     assert.deepEqual([runsOf(f, 'build').length, runsOf(f, 'review').length, s.log().length], [1, 0, 1]);
   });
 
-  test('6. a done check and a suite check both red: the Lead stop, not an automatic repair aimed at the suite', T, async () => {
+  test('6. a failing done check skips a potentially red suite: automatic repair, not a suite-red Lead stop', T, async () => {
     const { f, s } = setup('red', ['build-ok', 'build-fix', 'review-land'], { lead: ['park'], done: DONE_FIXED });
     const d = await run(f, 'drive', 't1');
     const dirs = leadDirs(f);
-    assert.deepEqual({ leads: dirs.length, fixed: dirs.length ? leadHas(f, dirs[0]).fixed : false, builds: runsOf(f, 'build').length },
-      { leads: 1, fixed: true, builds: 1 }, `a red suite check stops for the Lead even when a done check also fails: ${JSON.stringify(dirs)} ${stopLines(d.all).join(' | ')}`);
-    assert.deepEqual(leadHas(f, dirs[0]).names, NAMES);
-    assert.equal(s.log().length, 1);
-    assert.equal(d.code, 1);
+    assert.deepEqual({ leads: dirs.length, builds: runsOf(f, 'build').length },
+      { leads: 0, builds: 2 }, `a skipped suite is not red evidence: ${JSON.stringify(dirs)} ${stopLines(d.all).join(' | ')}`);
+    assert.equal(s.log().length, 1, 'only the repaired tip runs the suite');
+    assert.equal(d.code, 0, d.all);
   });
 
   test('7. the Lead-REVIEW branch: builder PARTIAL, Lead REVIEW, the checks show a red suite: the red-suite Lead stop, no repair; the builder-stopped stop has no fixed line; a re-drive holds the PARK', T, async () => {
@@ -751,7 +750,7 @@ describe('S-3a', { concurrency: 4 }, () => {
     const rows = {
       swift: { cfg: { kind: 'red', form: 'swift', names: ['testS_Swift', 'testT_Tail'] }, want: ['testS_Swift', 'testT_Tail'], not: [] },
       noname: { cfg: { kind: 'red', form: 'noname' }, want: ['FAILMARK-5', 'FAILMARK-6', 'FAILMARK-7', 'FAILMARK-8'], not: ['FAILMARK-1', 'FAILMARK-2', 'FAILMARK-3', 'FAILMARK-4'] },
-      'two-commands': { cfg: 'red', second: { kind: 'red', names: ALT }, want: [...NAMES, ...ALT], not: [] },
+      'two-commands': { cfg: 'red', second: { kind: 'red', names: ALT }, want: NAMES, not: ALT },
     };
     const names = Object.keys(rows);
     const fx = await pool(names, 2, async (row) => {
@@ -764,7 +763,7 @@ describe('S-3a', { concurrency: 4 }, () => {
       const { f } = fx[i];
       const tip1 = leadTip(f, leadDirs(f)[0]);
       const results = redResults(f, tip1);
-      assert.equal(results.length, row === 'two-commands' ? 2 : 1, `stage ${row}: red suite results at the first tip`);
+      assert.equal(results.length, 1, `stage ${row}: red suite results at the first tip`);
       if (row !== 'two-commands') assert.ok(!results[0].tail.includes(rows[row].want[0]), `stage ${row}: ${rows[row].want[0]} lies outside the stored tail`);
       const texts = { 'Lead stop output': stopOutput(leadPrompt(f, leadDirs(f)[0])), 'build 2 instruction': runsOf(f, 'build').length >= 2 ? instruction(f, build2(f)) : '' };
       for (const [where, text] of Object.entries(texts)) {
