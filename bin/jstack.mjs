@@ -196,7 +196,7 @@ async function cmdStart(argv) {
     const resolved = git(mainCheckout, ['rev-parse', '--verify', '--end-of-options', `${revision}^{commit}`], { allowFail: true });
     if (resolved.status !== 0) throw new Error(`--landed commit ${revision} does not resolve in ${mainCheckout}`);
     const commit = resolved.stdout.trim();
-    if (git(mainCheckout, ['merge-base', '--is-ancestor', commit, `refs/heads/${base}`], { allowFail: true }).status !== 0) throw new Error(`--landed commit ${revision} is not on base ${base}`);
+    if (git(mainCheckout, ['merge-base', '--is-ancestor', commit, baseRev], { allowFail: true }).status !== 0) throw new Error(`--landed commit ${revision} is not on base ${base}`);
     landedDependencies.push({ row, commit, reason: o.reason });
   }
   const title = briefText.split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '') ?? 'task';
