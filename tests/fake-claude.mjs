@@ -15,6 +15,7 @@ const mode = modes[n] ?? modes.at(-1);
 appendFileSync(path.join(state, 'lead-calls.jsonl'), `${JSON.stringify({ n, mode, cwd: process.cwd(), args, prompt, role: process.env.JSTACK_ROLE })}\n`);
 
 const out = {
+  'repair-four': [1, 2, 3, 4].map(n => `FIX MUST ${n}: repair item ${n}`).join('\n') + '\nBasis: brief.\nDECISION: BUILD',
   build: 'FIX: remove BUG from feature.txt (feature.txt:1).\nSTRIKE: the suggested regression suite has no origin under the machinery rule.\nBasis: brief acceptance; machinery rule.\nDECISION: BUILD',
   review: 'DISPUTE MUST 1: the input it needs cannot occur in this project.\nBasis: brief scope.\nDECISION: REVIEW',
   park: 'Question for the owner: may the change delete files outside the worktree?\nPick: no.\nBasis: level A (delete outside the worktree).\nDECISION: PARK',
