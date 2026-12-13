@@ -77,6 +77,8 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   assert.ok(stopOut.includes(`${kept} -> \`jstack-repro/check.mjs\``), stopOut);
   assert.ok(stopOut.indexOf('Reviewer files kept') < stopOut.indexOf('MUST: feature.txt contains BUG'));
   const repair = calls[2].args.at(-1);
+  // The Lead may name only the relative repro path. The next checkout is fresh.
+  assert.ok(repair.includes(kept + ' -> `jstack-repro/check.mjs`'), 'repair is missing the retained review file');
   const leadBody = readFileSync(path.join(f.taskDir, 'decisions.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).find((x) => x.decision === 'BUILD').body;
   assert.ok(leadBody?.length > 0);
   assert.ok(repair.includes(leadBody), 'the Lead body reaches the builder verbatim');
