@@ -1,6 +1,6 @@
 {
   "name": "jstack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Build process: /build -> playbook brief -> pi builder -> checks at the tip -> independent review -> read-only Lead at each stop -> local land. /reflect and /correct for learning.",
   "author": { "name": "Jake Wang" },
   "license": "MIT"

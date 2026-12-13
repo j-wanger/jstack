@@ -14,8 +14,10 @@ claude plugin marketplace add /Users/jwang/jstack
 claude plugin install jstack@jstack-local
 ```
 
-After a skill changes, commit it and run `claude plugin update jstack@jstack-local`. The CLI, prompts and playbooks
-are read from the checkout.
+When releasing a changed skill, bump the version in `.claude-plugin/plugin.json` and `package.json` together.
+The installer can reuse a cached skill when the version stays the same. After committing, run
+`claude plugin update jstack@jstack-local` and start a new Claude Code session. The CLI, prompts and
+playbooks are read from the checkout.
 
 ## Use
 
