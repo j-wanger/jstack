@@ -23,7 +23,7 @@ import { recordClaim } from '../lib/claims.mjs';
 import { runAgent } from '../lib/agent.mjs';
 import { DEFAULT_READER, planRows, checkTrace, commitTrace, logFile, logReader, logReaderFailure, probeTrace, readerFile, readerProblems, readersDir, seedAnchor } from '../lib/trace.mjs';
 
-import { checkPlan, rowOutcomes, rowPromises } from '../lib/plan.mjs';
+import { bindPlanRow, checkPlan } from '../lib/plan.mjs';
 import { ArtifactTransportError, decodeArtifact, emitArtifact } from '../lib/artifact.mjs';
 
 const USAGE = `usage: jstack <command> [options]
@@ -196,9 +196,7 @@ async function cmdStart(argv) {
   if (o.row !== undefined) {
     outcomePlan = selectedPlan;
     if (!outcomePlan) throw new Error('--row needs --plan <plan.md> or --trace <dir>');
-    servedOutcomes = rowOutcomes(outcomePlan, o.row, briefText);
-    servedPromises = rowPromises(outcomePlan, o.row, briefText, o.cut, o.reason);
-    dependencies = planRows(readFileSync(outcomePlan, 'utf8')).find((r) => r.id === o.row).dependsOn;
+    ({ servedOutcomes, servedPromises, dependencies } = bindPlanRow(outcomePlan, o.row, briefText, o.cut, o.reason));
   }
   for (const value of o.landed ?? []) {
     const match = /^([^=]+)=(.+)$/.exec(value);

@@ -72,3 +72,40 @@ test('start, citations, JSON and final report retain non-cut and cut promises in
   assert.match(report.out, /promises with a cited claim 1\/1/);
   assert.match(report.out, /next: none/);
 });
+
+// Origin: Run 8 plan probe. A repeated ID let start silently select the first set of promises.
+const anotherTask = '| id | rests on | promises | depends on |\n|---|---|---|---|\n| **P1** | no external data | recover after crash | P1 |';
+const anotherOutcome = "| id | owner's words | journey | evidence | by | plan rows |\n|---|---|---|---|---|---|\n| `O1` | Keep edits. | undo | undo test | reviewer | P1 |";
+for (const [name, extra, kind, id] of [
+  ['plan rows', anotherTask, 'duplicate-plan-id', 'P1'],
+  ['outcomes', anotherOutcome, 'duplicate-outcome-id', 'O1'],
+  ['outcomes under separate headings', '## Outcomes\n' + anotherOutcome, 'duplicate-outcome-id', 'O1'],
+]) {
+  test(`duplicate ${name} across tables fail before dependency or promise selection`, () => {
+    const text = plan + '\n' + extra + '\n';
+    const bad = path.join(dir, kind + '.md');
+    writeFileSync(bad, text);
+    assert.deepEqual(checkPlanText(text), { ok: false, problems: [{ kind, id }] });
+    const error = new RegExp(kind + ' ' + id);
+    assert.throws(() => rowPromises(bad, 'P1', brief), error);
+    assert.throws(() => fixture([], { brief, extra: ['--plan', bad, '--row', 'P1'] }), error);
+  });
+}
+
+test('same-table duplicates are rejected, distinct rows can still share a reference', () => {
+  const both = plan.replace('\n## Outcomes', '| P1 | second | no external data | recover after crash |\n\n## Outcomes')
+    + '| O1 | Keep edits. | undo | undo test | reviewer | P1 |\n';
+  assert.deepEqual(checkPlanText(both).problems, [
+    { kind: 'duplicate-plan-id', id: 'P1' }, { kind: 'duplicate-outcome-id', id: 'O1' },
+  ]);
+  const unique = both.replace('| P1 | second', '| P2 | second').replace('| O1 | Keep edits. | undo', '| O2 | Keep edits. | undo');
+  assert.equal(checkPlanText(unique).ok, true);
+});
+
+test('plan and outcome references must be unambiguous within the active headings', () => {
+  const conflict = plan.replaceAll('P1', 'O1');
+  assert.deepEqual(checkPlanText(conflict).problems, [{ kind: 'duplicate-outcome-id', id: 'O1' }]);
+  const nested = plan + '\n### Outcomes by stage\n### Later\n' + anotherOutcome;
+  assert.deepEqual(checkPlanText(nested).problems, [{ kind: 'duplicate-outcome-id', id: 'O1' }]);
+  assert.equal(checkPlanText(plan + '\n## Examples\n' + anotherOutcome).ok, true);
+});
