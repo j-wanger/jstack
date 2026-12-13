@@ -94,3 +94,30 @@ test('manual integration rejects a quoted check edited after successful review',
   assert.ok(result.all.includes(judge), result.all);
   assert.ok(!existsSync(join(f.taskDir, 'integrated.json')));
 });
+
+// Origin: combined gate suite and independent review of 4bcd55f.
+test('output redirection never turns the resulting log into a gate input', (t) => {
+  const { dir, file } = outside(t);
+  const judge = file('judge file.mjs');
+  const log = file('runs and errors.log');
+  const data = file('source data.json');
+  const record = { worktree: join(dir, 'worktree') };
+  for (const op of ['>', '>>', '2>', '2>>', '>|', '&>']) {
+    for (const gap of ['', ' ']) {
+      const command = `node "${judge}" ${op}${gap}'${log}' < "${data}"; true`;
+      assert.deepEqual(outsideCheckFiles(record, [command]), [judge, data], command);
+    }
+  }
+  assert.deepEqual(outsideCheckFiles(record, [`node "${judge}" >> '${log}' && cat '${log}'`]), [judge, log]);
+});
+
+test('an empty quoted fragment followed by # is a word, and shell flags may follow -c', (t) => {
+  const { dir, file } = outside(t);
+  const judge = file('judge file.mjs');
+  const record = { worktree: join(dir, 'worktree') };
+  for (const cmd of [
+    `true ''#tag; node '${judge}'`, `true ""#tag && node "${judge}"`,
+    `bash -cl 'node "${judge}"'`, `/bin/sh -ec 'node "${judge}"'`,
+  ]) assert.deepEqual(outsideCheckFiles(record, [cmd]), cmd.startsWith('/bin/sh ') ? ['/bin/sh', judge] : [judge], cmd);
+  assert.deepEqual(outsideCheckFiles(record, [`true # node "${judge}"`]), []);
+});
