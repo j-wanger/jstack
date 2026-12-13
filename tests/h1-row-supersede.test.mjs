@@ -310,6 +310,40 @@ test('4. a never-driven row task is superseded too; starts refused or failing fo
   assert.equal(x.statusOf('t1c').state, 'ready-to-build');
 });
 
+// Origin: H-1 historical replay, row-snapshot-race. Run the competing start
+// after the directory listing is captured but before its records are read.
+test('a stale row snapshot cannot skip a successor published by another start', T, () => {
+  const x = rowFixture();
+  const { f } = x;
+  const hook = path.join(f.root, 'publish.cjs');
+  writeFileSync(hook, `
+    const fs = require('node:fs');
+    const project = require('node:path').join(process.env.JSTACK_RECORDS, 'proj');
+    const read = fs.readdirSync;
+    let published = false;
+    fs.readdirSync = (dir, ...args) => {
+      const entries = read(dir, ...args);
+      if (dir === project && !published) {
+        published = true;
+        const winner = process.argv.slice(1);
+        winner[winner.indexOf('--id') + 1] = 'winner';
+        require('node:child_process').execFileSync(process.execPath, winner);
+      }
+      return entries;
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const loser = spawnSync(process.execPath, ['--require', hook, NANA, 'start', '--repo', f.repo, '--brief', f.brief,
+    '--id', 'loser', '--plan', x.plan, '--row', 'A', '--playbook', 'none', '--check', 'true', ...NO_DATA, ...NO_HARM],
+    { env: f.env, encoding: 'utf8', timeout: 30000 });
+  assert.equal(JSON.parse(x.read('t1', 'superseded.json')).by, 'proj/winner');
+  assert.ok(existsSync(path.join(x.dir('winner'), 'task.json')));
+  assert.equal(loser.status, 1, loser.stdout + loser.stderr);
+  assert.match(loser.stderr, /proj\/winner/);
+  nothingCreated(f, 'loser');
+  assert.ok(!existsSync(path.join(x.dir('winner'), 'superseded.json')));
+});
+
 test('5. torn or unexpected state crashes, naming it: an unparsable or schema-invalid superseded.json (start --row and status), a marker naming a task that does not exist, a twin branch that cannot be resolved; nothing is created', T, () => {
   const x = rowFixture({ playbook: false });
   const { f } = x;
