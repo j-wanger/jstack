@@ -3,7 +3,7 @@
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, removeEmptyTwin, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, removeEmptyTwin, neverBuilt, readSuperseded, refuseSuperseded, acquireRowLock, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { REUSE_VERSION, checksEnvHash, checksHash, landChecksPassed, passed, redSuite, runChecks } from '../lib/checks.mjs';
@@ -249,10 +249,11 @@ async function cmdStart(argv) {
   };
   const harmInputs = captureHarmInputs({ worktree: top, checks, doneChecks: declaredDone, harmCases, acceptCases });
   const planRealpath = outcomePlan ? realpathSync(outcomePlan) : undefined;
-  if (outcomePlan) ({ dependsOn, supersedable } = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, row: o.row, dependencies, base, landedDependencies }));
+  const releaseRow = outcomePlan && acquireRowLock({ project, repo: mainCheckout, planRealpath, row: o.row, id });
   const locked = [], marked = [];
   let record;
   try {
+    if (outcomePlan) ({ dependsOn, supersedable } = rowDependencies({ project, repo: mainCheckout, plan: outcomePlan, planRealpath, row: o.row, dependencies, base, landedDependencies }));
     for (const twin of supersedable) {
       try { acquireLock(twin.paths, { run: 'supersede', holder: lockHolder() }); }
       catch (error) { throw new Error(`task ${twin.task} has an active or unrecovered run: ${error.message}`); }
@@ -322,7 +323,8 @@ async function cmdStart(argv) {
     out(`next: jstack build ${project}/${id}`);
     for (const twin of marked) out(`supersedes ${project}/${twin.task} (never built)`);
   } finally {
-    for (const twin of locked.reverse()) releaseLock(twin.paths, 'supersede');
+    try { for (const twin of locked.reverse()) releaseLock(twin.paths, 'supersede'); }
+    finally { releaseRow?.(); }
   }
 }
 
