@@ -1,7 +1,7 @@
 // Origin: P brief, Changes 1–4 and threat model (plan promises survive to the final report).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { checkPlanText, rowPromises } from '../lib/plan.mjs';
@@ -108,4 +108,60 @@ test('plan and outcome references must be unambiguous within the active headings
   const nested = plan + '\n### Outcomes by stage\n### Later\n' + anotherOutcome;
   assert.deepEqual(checkPlanText(nested).problems, [{ kind: 'duplicate-outcome-id', id: 'O1' }]);
   assert.equal(checkPlanText(plan + '\n## Examples\n' + anotherOutcome).ok, true);
+});
+
+// Origin: Run 8 follow-up. The owner needs a citation at the tested revision with unchanged evidence.
+test('old, edited and missing citations stay visible without clearing the follow-up', () => {
+  const f = fixture([], { checks: ['true'], brief, extra: ['--plan', file, '--row', 'P1', '--cut', B, '--reason', 'owner today: defer undo'] });
+  const proof = path.join(f.taskDir, 'proof.txt');
+  const claim = (flag, target, label) => {
+    const r = f.nana('claim', 't1', flag, target, '--cite', proof, label);
+    assert.equal(r.code, 0, r.all);
+  };
+  const report = () => JSON.parse(f.nana('report', 't1', '--json').out);
+  const summary = () => readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8');
+  writeFileSync(proof, 'old evidence');
+  claim('--outcome', 'O1', 'before edit');
+  claim('--promise', A, 'before promise');
+  const prev = f.wg('rev-parse', 'HEAD');
+  f.wg('commit', '--allow-empty', '-qm', 'move tip');
+  const tip = f.wg('rev-parse', 'HEAD');
+  f.g('merge', '--ff-only', tip);
+  writeFileSync(path.join(f.taskDir, 'integrated.json'), JSON.stringify({ tip, previousBaseHead: prev }));
+  const gaps = { outcomes: ['O1'], promises: [A] };
+  assert.deepEqual(report().needsCitation, gaps);
+  const old = f.nana('report', 't1');
+  assert.match(old.out, /outcomes with a cited claim 0\/1/);
+  assert.match(old.out, /promises with a cited claim 0\/1; cut: 1/);
+  assert.ok(old.out.includes(`refresh claim: promise "${A}"`), old.out);
+  assert.match(old.out, /^next: .*jstack claim/m);
+  assert.match(summary(), /before promise.*stale/);
+  assert.match(summary(), /before edit.*stale/);
+  claim('--promise', A, 'tip promise');
+  assert.deepEqual(report().needsCitation, { outcomes: ['O1'], promises: [] });
+  claim('--outcome', 'O1', 'after edit');
+  assert.deepEqual(report().needsCitation, { outcomes: [], promises: [] });
+  assert.match(f.nana('report', 't1').out, /^next: none\b/m);
+
+  writeFileSync(proof, 'changed');
+  const edited = report();
+  assert.deepEqual(edited.needsCitation, gaps);
+  assert.equal(edited.claims.length, 4);
+  assert.equal(edited.promises[0].claims.length, 2);
+  assert.match(f.nana('report', 't1').out, /^next: .*jstack claim/m);
+  assert.match(summary(), /tip promise.*cited file changed/);
+  unlinkSync(proof);
+  assert.deepEqual(report().needsCitation, gaps);
+  assert.match(f.nana('report', 't1').out, /^next: .*jstack claim/m);
+  assert.match(summary(), /after edit.*missing or unreadable/);
+  // Removing the original outside file does not remove the copy in task records.
+  const outside = path.join(f.root, 'copy.txt');
+  writeFileSync(outside, 'new proof');
+  const added = f.nana('claim', 't1', '--outcome', 'O1', '--cite', outside, 'new snapshot');
+  assert.equal(added.code, 0, added.all);
+  unlinkSync(outside);
+  const refreshed = report();
+  assert.deepEqual(refreshed.needsCitation, { outcomes: [], promises: [A] });
+  assert.match(refreshed.next, /promise/);
+  assert.equal(refreshed.claims.at(-1).current, true);
 });
