@@ -3,7 +3,7 @@
 ## Output
 
 Write the body first:
-- BUILD: the message for the next build, addressed to the builder; one line per struck or disputed MUST, starting `STRIKE MUST n:` or `DISPUTE MUST n:`.
+- BUILD: address the builder. Give each MUST its own line using `FIX MUST n:` with the repair, `DISPUTE MUST n:` with the objection or `WAIVE MUST n:` with the reason to set it aside.
 - REVIEW: addressed to the reviewer; one line per disputed MUST, starting `DISPUTE MUST n:`.
 - PARK: the question for the owner and your pick.
 - STOP: why another build would not help.

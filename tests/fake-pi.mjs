@@ -84,6 +84,8 @@ switch (mode) {
     process.exit(0);
   }
   case 'trace-reader': console.log('## Re-derive\n- RD1 order -> shift, H, `shifts per order: 1=9853`\n## Audit binding\n## Recompute\n## Bounded profile\n## Spot-check L\n\nGaps: 0'); break;
+  case 'review-four': console.log([1, 2, 3, 4].map(n => `MUST ${n}: item ${n} is wrong.`).join('\n') + '\nVERDICT: SEND-BACK'); break;
+  case 'review-confirm-four': console.log([1, 2, 3, 4].map(n => `NOTE ${n}: MUST ${n} fixed: verified item ${n} in feature.txt.`).join('\n') + '\nVERDICT: LAND'); break;
   case 'review-land': console.log('No MUST findings.\n\nVERDICT: LAND'); break;
   case 'review-land-should': console.log('SHOULD 1: the temporary lock has no run record.\nNOTE 1: none.\n\nVERDICT: LAND'); break;
   case 'review-probes': console.log('Q1: Can an interrupt leave feature.txt half-written? No: answered from reading code alone (feature.txt:1).\nProbe: node jstack-repro/write.mjs -> feature.txt complete after SIGINT\nSHOULD 1: feature.txt has no trailing context line.\nNOTE 1: the fixture README is unrelated.\n\nVERDICT: LAND'); break;

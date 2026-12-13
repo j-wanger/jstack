@@ -101,9 +101,10 @@ test('SEND-BACK stops at the Lead; its message replaces the review text; the con
   assert.equal(r.checks.pass, true);
   assert.equal(r.budget.builds, '2/8');
   assert.equal(r.reflect, false);
-  assert.equal(r.leadSetAside.length, 1, 'the struck item reaches the owner report');
-  assert.match(r.leadSetAside[0].text, /^STRIKE: the suggested regression suite/);
-  assert.match(f.nana('report', 't1').out, /^risky: .*MUSTs set aside: 1/m);
+  assert.deepEqual(r.leadSetAside, [], 'an unnumbered legacy strike is ambiguous');
+  assert.equal(r.reviewDispositions[0].action, 'unclear');
+  assert.match(f.nana('report', 't1').out, /^risky: .*MUSTs with unclear Lead action: 1/m);
+  assert.match(readFileSync(path.join(f.taskDir, 'SUMMARY.md'), 'utf8'), /^> STRIKE: the suggested regression suite/m);
 });
 
 test('a Lead REVIEW disputes findings: the same tip is re-reviewed with its reasons, then lands', T, () => {
