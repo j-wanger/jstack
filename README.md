@@ -31,3 +31,11 @@ why and what to do next. `jstack report` prints the owner report and the path of
 
 `node bin/jstack.mjs --help` is the command reference. Records: `~/jstack-records/` (`JSTACK_RECORDS`);
 worktrees: `~/jstack-worktrees/` (`JSTACK_WORKTREES`). `npm test` runs the seam tests with a fake pi and a fake Lead.
+
+## Evidence and UI checks
+
+For a visible change, ask for UI verification in the build request. The [one-outcome walkthrough](docs/ui-check.md) shows how to exercise real controls on a reviewed commit and keep the regular checks fast.
+
+Case minimums count distinct labels within each kind. A failed assertion blocks a candidate even if its done command exits successfully. When both regular and landing checks are configured, the regular done checks supply the minimum. If only the landing phase has done checks, it supplies the minimum instead.
+
+The owner report distinguishes requested repairs, disputes, waivers and reviewer confirmations. Historical citations remain visible. Only citations matching the current revision and file hash count toward coverage.

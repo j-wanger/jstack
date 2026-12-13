@@ -13,6 +13,8 @@ You talk to the owner: write a brief for the request, run it with jstack, and re
 
 Request: $ARGUMENTS
 
+When the owner requests UI verification, read `docs/ui-check.md` in the jstack checkout. Bind one outcome and promise with `--plan` and `--row`. Pin a real interaction that fails for the intended reason on the base as `--land-check`. Keep a cheap reproduction in `--done` and existing behavior in `--check`. Inspect the tested commit before citing what worked. Leave omitted or unverified outcomes open.
+
 1. `jstack start --repo <repo> --brief <brief.md> --playbook <playbook> ...` (brief outside the repository)
 2. `jstack gate <task>`
 3. `jstack drive <task>`, in the background
