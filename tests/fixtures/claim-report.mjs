@@ -207,15 +207,15 @@ if (a1.code !== 0) setupError(`O1 claim for the all-claimed case failed: ${tail(
 {
   const r = j('report', 'all');
   const ids = noClaimIds(r.out);
-  check(r.code === 0 && !ids && /^next: none\b/m.test(r.out) && /outcomes with a cited claim 2\/2/.test(r.out),
-    '(5) control: every outcome claimed (O1 fresh, O2 stale with changed evidence) -> no "no claim:", next: none, 2/2 as today',
+  check(r.code === 0 && !ids && /^next: .*jstack claim/m.test(r.out) && /outcomes with a cited claim 1\/2/.test(r.out) && /refresh claim: O2/.test(r.out),
+    '(5) O2 has a stale, changed claim. Keep the claim visible and request current evidence.',
     `${ids ? `no claim ids [${ids}]` : 'no "no claim:"'}; ${r.out.split('\n').filter((l) => /^(evidence|next):/.test(l)).join(' | ')}`);
   const jr = j('report', 'all', '--json');
   let json = null; try { json = JSON.parse(jr.out); } catch { /* reported below */ }
   const o1 = json?.claims?.find((c) => c.outcome === 'O1');
   const o2 = json?.claims?.find((c) => c.outcome === 'O2');
-  check(!!json && (json.noClaim === undefined || (Array.isArray(json.noClaim) && json.noClaim.length === 0)) && o1?.stale === false && o2?.stale === true && o2?.changed === true,
-    '(5) control: report --json noClaim empty when every outcome is claimed; O2\'s stale, changed claim still counts',
+  check(json?.noClaim?.length === 0 && json?.needsCitation?.outcomes.join(',') === 'O2' && o1?.stale === false && o2?.stale === true && o2?.changed === true,
+    '(5) report --json keeps O2 in history but requires a current citation',
     json ? `noClaim=${JSON.stringify(json.noClaim)}; O1 stale=${o1?.stale}; O2 stale=${o2?.stale} changed=${o2?.changed}` : `unparseable: ${tail(jr)}`);
 }
 
