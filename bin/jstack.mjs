@@ -6,10 +6,10 @@ import * as path from 'node:path';
 import { NAME, removeEmptyTwin, neverBuilt, readSuperseded, refuseSuperseded, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
-import { checksEnvHash, checksHash, landChecksPassed, passed, redSuite, runChecks } from '../lib/checks.mjs';
+import { REUSE_VERSION, checksEnvHash, checksHash, landChecksPassed, passed, redSuite, runChecks } from '../lib/checks.mjs';
 import { baseRuleText, captureHarmInputs, changedBaseText, hasBaseCases, harmFiles, harmKey, harmProblems, offendsAtBase, runChangedAtBase, runHarms, validateHarmStart } from '../lib/harm.mjs';
 import { parseCommandBudgets } from '../lib/command-budget.mjs';
-import { caseDecision, caseProblem, sumCases } from '../lib/done-cases.mjs';
+import { caseDecision, caseProblem } from '../lib/done-cases.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, raiseCap, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
 import { integrate } from '../lib/integrate.mjs';
@@ -42,7 +42,9 @@ const USAGE = `usage: jstack <command> [options]
         --playbook ${[...playbookNames(), 'none'].join('|')} [--lead opus|sonnet|fable]
         [--min-cases pos=N,neg=M | --no-min-cases "<why>"]
                               feature/bug-fix require exactly one; whole numbers, at least one above 0.
-                              Done logs count lines: ok|FAIL [pos] (should act), [neg] (should not/refuse); optional TAP '# ' prefix allowed.
+                              Done logs use ok|FAIL [pos] <label> (act) or [neg] <label> (refuse), with optional TAP '# '.
+                              Count each label once per kind on regular done checks, or at landing if all done checks run there.
+                              A FAIL marker blocks the candidate even with exit 0.
         [--builder provider/model[:thinking]] [--reviewer provider/model[:thinking]]
         [--max-builds N] [--max-reviews N] [--no-progress-secs N] [--command-wait-secs N]
         [--session-max-bytes N] (builder session limit; default 10485760)
@@ -337,7 +339,7 @@ const checkFileHashes = (record) => Object.fromEntries(outsideCheckFiles(record,
 }));
 function gateRecord({ record, paths }) {
   const g = readCurrentCheck(paths, gateFile(paths));
-  if (!g || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
+  if (g?.reuseVersion !== REUSE_VERSION || !g.doneCases || g.revision !== record.baseRev || g.checksHash !== checksHash(record.checks) || g.problems?.length) return null;
   if (!g.envHash || g.envHash !== checksEnvHash(record)) return null;
   if (hasBaseCases(record) && (!g.harms || g.harms.stale || g.harms.problems.length || JSON.stringify(g.harms.key) !== JSON.stringify(harmKey(record)))) return null;
   for (const [commands, results] of [[record.harmCases ?? [], g.harms?.results ?? []], [record.acceptCases ?? [], g.harms?.acceptResults ?? []]]) {
@@ -379,7 +381,7 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
     out(x.tail.trimEnd().split('\n').slice(-15).map((l) => `      | ${l}`).join('\n'));
   }
   if (gate) {
-    writeJsonAtomic(gateFile(paths), { recordFile: r.recordFile, checkGeneration: r.checkGeneration, revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, harms, problems: r.problems, results: r.results, ranAt: r.ranAt });
+    writeJsonAtomic(gateFile(paths), { reuseVersion: REUSE_VERSION, doneCases: r.doneCases, recordFile: r.recordFile, checkGeneration: r.checkGeneration, revision: r.revision, checksHash: r.checksHash, envHash: r.envHash, files, harms, problems: r.problems, results: r.results, ranAt: r.ranAt });
     out(`gate: base checks at ${r.revision.slice(0, 12)}`);
     for (const [i, x] of r.results.entries()) {
       out(`  ${entries[i].role} ${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} (exit ${x.exit}${x.timedOut ? ', timed out' : ''}, ${Math.round(x.durationMs / 1000)}s) ${x.command} — ${x.log}`);
@@ -389,7 +391,7 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
   } else {
     out(`drive: base checks at ${record.baseRev.slice(0, 12)}${reused ? ` reused from \`jstack gate\` (ran ${reused.ranAt})` : ''}: ${r.results.map((x) => `${x.exit === 0 && !x.timedOut ? 'pass' : 'FAIL'} ${x.command}${x.reusedFrom ? ` (reused from ${x.reusedFrom.record})` : ''}`).join('; ')}`);
   }
-  const shortage = caseProblem(sumCases(r.results, entries), record.minCases);
+  const shortage = caseProblem(r.doneCases, record.minCases);
   if (shortage) {
     out(shortage);
     event(paths, 'base-gate', { revision: record.baseRev, reason: shortage });
@@ -671,7 +673,7 @@ async function cmdDrive(ctx, o) {
         s.landChecks = c;
         out(`drive: land checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`);
         if (!c.pass) {
-          const why = repair(fresh, s, { lead: `Land checks failed. Repair the change without weakening checks.\n\n${c.results.filter(x => !passed(x)).map(x => `$ ${x.command}\n${x.skipped ?? `exit ${x.exit}${x.timedOut ? ' (timed out)' : ''}; log ${x.log}\n${x.tail}`}`).join('\n\n')}` });
+          const why = repair(fresh, s, { lead: `Land checks failed. Repair the change without weakening checks.${c.problems.length ? `\nProblems: ${c.problems.join('; ')}` : ''}\n\n${c.results.filter(x => !passed(x)).map(x => `$ ${x.command}\n${x.skipped ?? `exit ${x.exit}${x.timedOut ? ' (timed out)' : ''}; log ${x.log}\n${x.tail}`}`).join('\n\n')}` });
           if (why) return stopped(why);
           continue;
         }

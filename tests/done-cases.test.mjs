@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { caseDecision, countCases, countBufferCases, sumCases, caseProblem } from '../lib/done-cases.mjs';
+import { caseDecision, caseEvidence, countCases, countBufferCases, sumCases, caseProblem } from '../lib/done-cases.mjs';
 import { fixture } from './helpers.mjs';
 
 // Origin: C brief, Declare minimums and threat model.
@@ -17,9 +17,10 @@ test('case decisions reject omissions, conflicts and malformed counts', () => {
 });
 
 test('anchored case lines retain outcomes, exclude suite entries, and sum one run', () => {
-  const cases = countCases(' ok [pos] acts\nFAIL [neg] refuses\nnot ok [pos]\nOK [pos]\nok [positive]\nFAIL [pos] acts\n');
+  const result = caseEvidence(Buffer.from(' ok [pos] acts\nFAIL [neg] refuses\nnot ok [pos]\nOK [pos]\nok [positive]\nFAIL [pos] other\n'));
+  const { cases } = result;
   assert.deepEqual(cases, { pos: { ok: 1, FAIL: 1 }, neg: { ok: 0, FAIL: 1 } });
-  const total = sumCases([{ cases }, { cases }], [{ role: 'done' }, { role: 'suite' }]);
+  const total = sumCases([result, caseEvidence(Buffer.from('ok [pos] suite'))], [{ role: 'done' }, { role: 'suite' }]);
   assert.deepEqual(total, cases);
   assert.equal(caseProblem(total, { pos: 2, neg: 1 }), null);
   assert.match(caseProblem(total, { pos: 3, neg: 2 }), /2 \[pos\].*1 \[neg\].*pos=3, neg=2/);
@@ -28,7 +29,7 @@ test('anchored case lines retain outcomes, exclude suite entries, and sum one ru
 // Origin: T brief, optional TAP comments and over-matching/double-counting threats.
 test('both counters accept one TAP marker and reject near misses and TAP results', () => {
   const valid = ['ok [pos] raw', 'FAIL [neg] raw', '# ok [pos] comment',
-    '  # FAIL [pos] comment', '\t#\tok\t[neg] comment', '# FAIL [neg] comment'];
+    '  # FAIL [pos] another', '\t#\tok\t[neg] comment', '# FAIL [neg] another'];
   const invalid = ['## ok [pos]', '# # ok [pos]', '#ok[pos]', '#ok [pos]',
     '# ok[pos]', 'ok 3 - [pos] name', '# ok 3 - [pos] name',
     'not ok [pos]', '# not ok [neg]', '# OK [pos]', '# ok [positive]'];
@@ -121,4 +122,125 @@ test('full logs satisfy base gate; a short exit-zero tip fails; reruns never dou
     assert.match(f.nana('status', 't2').all, /done cases: 0 pos \/ 1 neg/);
     assert.match(f.nana('report', 't2').all, /done cases: 0 pos \/ 1 neg/);
   }
+});
+
+// Origin: Run 8 follow-up probes for check phases, duplicate declarations and exit-zero failures.
+const latest = (f, suffix = '') => JSON.parse(readFileSync(path.join(f.taskDir, 'checks', f.wg('rev-parse', 'HEAD') + suffix + '.json'), 'utf8'));
+const addChange = (f) => {
+  writeFileSync(path.join(f.worktree, 'ready'), 'ready');
+  f.wg('add', 'ready');
+  f.wg('commit', '-qm', 'ready');
+};
+
+test('labels count once per kind, FAIL wins, and TAP comments do not create a second case', () => {
+  const long = 'a'.repeat(80000);
+  const log = ['ok [pos] A', '# ok [pos] A  ', 'FAIL [pos] A', 'ok [pos] A', 'ok [neg] A',
+    'ok [pos]   ', 'FAIL [neg]   ', 'ok [neg] ' + long, 'ok [neg] ' + long + 'b'].join('\r\n');
+  assert.equal(caseEvidence(Buffer.from(log)).unlabeledFailure, true);
+  assert.deepEqual(countBufferCases(Buffer.from(log)), { pos: { ok: 0, FAIL: 1 }, neg: { ok: 3, FAIL: 0 } });
+});
+
+test('base cannot pool repeated case labels across commands or borrow a landing case', () => {
+  const f = fixture([], { checks: ['true'], extra: ['--min-cases', 'pos=2,neg=0',
+    '--done', "echo 'FAIL [pos] A'; false", '--done', "echo '# ok [pos] A'; false",
+    '--land-check', "echo 'FAIL [pos] B'; false"] });
+  const g = f.nana('gate', 't1');
+  assert.equal(g.code, 1, g.all);
+  assert.match(g.all, /1 \[pos\].*pos=2/);
+});
+
+test('unlabeled landing checks do not pay the regular case minimum again', () => {
+  const f = fixture([], { checks: ['true'], extra: ['--min-cases', 'pos=1,neg=1',
+    '--done', "echo 'ok [pos] A'; echo 'ok [neg] B'; test -e ready", '--land-check', 'test -f ready'] });
+  assert.equal(f.nana('gate', 't1').code, 0);
+  addChange(f);
+  assert.equal(f.nana('check', 't1').code, 0);
+  const r = f.nana('check', 't1', '--land');
+  assert.equal(r.code, 0, r.all);
+  assert.match(f.nana('report', 't1').all, /done cases: 1 pos \/ 1 neg/);
+});
+
+test('base failures can prove the bug but an explicit FAIL on a zero-exit tip blocks even with a waiver', () => {
+  const f = fixture([], { checks: ['true'], extra: ['--playbook', 'feature', '--done', "echo '# FAIL [neg] B'; test -f ready"] });
+  assert.equal(f.nana('gate', 't1').code, 0);
+  addChange(f);
+  const r = f.nana('check', 't1');
+  assert.equal(r.code, 1, r.all);
+  assert.equal(latest(f).results[0].exit, 0);
+  assert.match(latest(f).problems.join(' '), /FAIL.*\[neg\]/);
+});
+
+test('all done checks at landing require cases only there and send the shortage to the repair', { timeout: 90000 }, () => {
+  const land = "if test ! -f feature.txt; then echo 'FAIL [pos] A'; exit 1; fi; ! grep -q BUG feature.txt && echo 'ok [pos] A'; true";
+  const f = fixture(['build-bug', 'review-land', 'build-fix', 'review-land'], {
+    checks: ['true'], extra: ['--done', land, '--land-check', land, '--min-cases', 'pos=1,neg=0'] });
+  const r = f.nana('drive', 't1');
+  assert.equal(r.code, 0, r.all);
+  assert.match(readFileSync(path.join(f.taskDir, 'runs', '003-build', 'instruction.md'), 'utf8'), /0 \[pos\].*pos=1/);
+  assert.equal(latest(f, '.land').pass, true);
+});
+
+test('a cached suite cannot lend an unchecked pass when later run as a done command', () => {
+  const cmd = "echo 'FAIL [pos] A'";
+  const f = fixture([], { checks: ['true', cmd] });
+  assert.equal(f.nana('check', 't1').code, 0);
+  const start = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--playbook', 'none',
+    '--no-data', 'fixture', '--no-harm', 'fixture', '--check', cmd);
+  assert.equal(start.code, 0, start.all);
+  const check = f.nana('check', 't2');
+  assert.equal(check.code, 1, check.all);
+  assert.match(check.all, /FAIL.*\[pos\]/);
+});
+
+test('reuse rechecks log integrity and counts a repeated label only once across done commands', () => {
+  const cmd = "echo 'ok [pos] A'";
+  const f = fixture([], { checks: [cmd] });
+  assert.equal(f.nana('check', 't1').code, 0);
+  const seed = latest(f).results[0];
+  assert.equal(seed.caseIds, undefined);
+  const start = f.nana('start', '--repo', f.repo, '--brief', f.brief, '--id', 't2', '--playbook', 'none',
+    '--no-data', 'fixture', '--no-harm', 'fixture', '--check', 'true', '--min-cases', 'pos=2,neg=0',
+    '--done', cmd, '--done', "echo '# ok [pos] A'");
+  assert.equal(start.code, 0, start.all);
+  const run = () => {
+    const r = f.nana('check', 't2');
+    assert.equal(r.code, 1, r.all);
+    assert.match(r.all, /1 \[pos\].*pos=2/);
+    return latest({ ...f, taskDir: path.join(f.taskDir, '..', 't2') }).results[0];
+  };
+  assert.ok(run().reusedFrom);
+  writeFileSync(seed.log, 'ok [pos] B\n');
+  assert.equal(run().reusedFrom, undefined);
+});
+
+test('a pending green pass from old case rules is refreshed, a landed task keeps its history', () => {
+  const f = fixture(['build-ok', 'review-land'], { checks: ["echo 'ok [pos] A'; test -f feature.txt"],
+    extra: ['--min-cases', 'pos=1,neg=0', '--land-check', 'test -e feature.txt'] });
+  const d = f.nana('drive', 't1', '--no-land');
+  assert.equal(d.code, 0, d.all);
+  const tip = f.wg('rev-parse', 'HEAD');
+  function downgrade(suffix) {
+    const file = path.join(f.taskDir, 'checks', tip + suffix + '.json');
+    writeFileSync(file, JSON.stringify({ ...latest(f, suffix), reuseVersion: 4 }));
+  }
+  downgrade('.land');
+  assert.equal(f.nana('integrate', 't1').code, 1);
+  downgrade('');
+  assert.equal(f.status().acceptance.checks, null);
+  assert.equal(f.nana('drive', 't1').code, 0);
+  assert.notEqual(latest(f).reuseVersion, 4);
+  assert.notEqual(latest(f, '.land').reuseVersion, 4);
+  downgrade('');
+  const r = JSON.parse(f.nana('report', 't1', '--json').out);
+  assert.equal(r.state, 'integrated');
+  assert.equal(r.checks.pass, true);
+});
+
+test('regular repair instructions include the actual shortage even if every command exits zero', () => {
+  const done = "if test ! -f feature.txt; then echo 'FAIL [pos] A'; exit 1; fi; ! grep -q BUG feature.txt && echo 'ok [pos] A'; true";
+  const f = fixture(['build-bug', 'build-fix', 'review-land'], {
+    checks: ['true'], extra: ['--done', done, '--min-cases', 'pos=1,neg=0'] });
+  const r = f.nana('drive', 't1');
+  assert.equal(r.code, 0, r.all);
+  assert.match(readFileSync(path.join(f.taskDir, 'runs', '002-build', 'instruction.md'), 'utf8'), /0 \[pos\].*pos=1/);
 });
