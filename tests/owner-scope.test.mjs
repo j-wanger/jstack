@@ -184,3 +184,63 @@ test('a forced builder session switch carries each shared scope once and keeps t
   assert.equal(entries.length, 2);
   for (const entry of entries) sharedOnce(input(repair), entry);
 });
+
+test('a torn decision log blocks integration without erasing check evidence from the text report', t => {
+  const f = task(t, ['build-ok', 'review-land']);
+  ok(f, 'answer', '--scope', 'Keep the existing label.');
+  ok(f, 'drive', '--no-land');
+  const base = f.g('rev-parse', 'main');
+  const file = join(f.taskDir, 'decisions.jsonl');
+  const original = read(file);
+  writeFileSync(file, original + '{"by":"owner","scope":true,"text":');
+  assert.notEqual(f.nana('integrate', 't1').code, 0);
+  assert.equal(f.g('rev-parse', 'main'), base);
+  assert.notEqual(f.nana('report', 't1', '--json').code, 0);
+  const result = f.nana('report', 't1');
+  assert.notEqual(result.code, 0);
+  assert.match(result.all, /decisions\.jsonl/);
+  assert.match(result.out, /^changed: .*feature\.txt/m);
+  assert.match(result.out, /^evidence: checks pass .*review LAND/m);
+  writeFileSync(file, original);
+  assert.equal(f.status().state, 'accepted');
+});
+
+test('losing a scope entry after approval cannot silently restore the old LAND', t => {
+  const f = task(t, ['build-ok', 'review-land']);
+  ok(f, 'drive', '--no-land');
+  const base = f.g('rev-parse', 'main');
+  ok(f, 'answer', '--scope', 'Retain the prior label on failed saves.');
+  const file = join(f.taskDir, 'decisions.jsonl');
+  const saved = read(file);
+  writeFileSync(file, '');
+  const result = f.nana('integrate', 't1');
+  assert.notEqual(result.code, 0, result.all);
+  assert.match(result.all, /scope/);
+  assert.equal(f.g('rev-parse', 'main'), base);
+  writeFileSync(file, saved.replace('Retain', 'Replace'));
+  assert.notEqual(f.nana('review', 't1', '--again', '--wait').code, 0);
+  assert.equal(f.calls().length, 2);
+  writeFileSync(file, saved);
+  assert.equal(f.status().state, 'ready-for-review');
+});
+
+test('a clean base merge inherits review only while the owner scope is unchanged', t => {
+  const f = task(t, ['build-ok', 'review-land', 'review-land']);
+  ok(f, 'answer', '--scope', 'Keep the active file.');
+  ok(f, 'drive', '--no-land');
+  const reviewed = f.status().tip;
+  writeFileSync(join(f.repo, 'parallel.txt'), 'parallel change\n');
+  f.g('add', 'parallel.txt');
+  f.g('commit', '-qm', 'Parallel change');
+  ok(f, 'drive', '--no-land');
+  const merged = f.status().tip;
+  assert.notEqual(merged, reviewed);
+  assert.equal(f.status().state, 'accepted');
+  assert.equal(f.calls().length, 2);
+  ok(f, 'answer', '--scope', 'Also keep the original timestamps.');
+  assert.notEqual(f.nana('integrate', 't1').code, 0);
+  ok(f, 'drive');
+  assert.equal(f.calls().length, 3);
+  assert.ok(input(f.calls()[2]).includes(merged));
+  assert.equal(f.g('rev-parse', 'main'), merged);
+});
