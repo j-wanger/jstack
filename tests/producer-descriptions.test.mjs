@@ -27,3 +27,13 @@ test('a separate producer counts, including after a description', () => {
     'reviewer and builder', 'builder and peer review', 'builder and their tests and reviewer',
   ]) assert.deepEqual(problems(by), [], by);
 });
+
+test('a description naming the builder remains part of the producer', () => {
+  for (const by of [
+    'local run — builder screenshots', 'self-check — by the builder',
+    'local run — builder screenshots and logs', 'builder - screenshots and logs',
+  ]) assert.deepEqual(problems(by), [{kind: 'no-independent-evidence', id: 'O2'}], by);
+  for (const by of ['QA and self-check — by the builder', 'self-check — by the builder; QA']) {
+    assert.deepEqual(problems(by), [], by);
+  }
+});
