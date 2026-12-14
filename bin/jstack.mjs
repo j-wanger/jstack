@@ -12,7 +12,7 @@ import { parseCommandBudgets } from '../lib/command-budget.mjs';
 import { caseDecision, caseProblem } from '../lib/done-cases.mjs';
 import { taskChecks, validateHarms } from '../lib/task-checks.mjs';
 import { baseGateNext, replacementHint, deriveStatus, formatStatus, raiseCap, reviewEvidenceProblems, taskBase } from '../lib/status.mjs';
-import { integrate } from '../lib/integrate.mjs';
+import { integrate, withLandLock } from '../lib/integrate.mjs';
 import { buildInfraCause } from '../lib/build-class.mjs';
 import { HARMS, addNote, briefWarnings, handoff, search } from '../lib/continuity.mjs';
 import { DEFAULT_LEAD, answer, doctorLead, heldSuite, outsideCheckFiles, readDecisions, runLead, standingCall, stopFor, suiteHoldText } from '../lib/lead.mjs';
@@ -72,7 +72,9 @@ const USAGE = `usage: jstack <command> [options]
                               (including timeout); read the stdout stop line for what to do
   doctor lead [<task>] [--timeout-secs N]
                               explicitly test Lead sign-in (default 180 seconds); writes no task records
-  answer <task> "<text>"      the owner answers a parked call; the next Lead reads it
+  answer <task> [--scope] "<text>"
+                              the next Lead reads the answer. --scope also updates the brief
+                              for future builders and reviewers and requires a fresh approval
   claim <task> --outcome O<n> --cite <path> "<claim>"
   claim <task> --promise "<promise>" --cite <path> "<claim>"
                               cite a file; outside files are copied into records (max 50 MiB)
@@ -594,7 +596,7 @@ async function cmdDrive(ctx, o) {
             }
           }
         }
-        review(fresh); continue;
+        review(fresh, { again: s.acceptance?.scopeChanged }); continue;
       }
       // A red suite check is never repaired automatically: it is a judgment stop (stopFor).
       const checksOnly = s.state === 'changes-requested' && s.acceptance?.review?.verdict !== 'SEND-BACK' && !s.next.startsWith('repair budget') && !redSuite(fresh, s.tip);
@@ -781,8 +783,18 @@ async function main() {
       return;
     }
     case 'answer': {
-      const o = parse(argv, {});
-      answer(ctxOf(o._[0]), o._.slice(1).join(' '));
+      const o = parse(argv, { scope: 'bool' });
+      const ctx = ctxOf(o._[0]);
+      const text = o._.slice(1).join(' ');
+      if (o.scope) {
+        withLandLock(ctx, () => {
+          refuseSuperseded(ctx);
+          if (existsSync(ctx.paths.integrated)) throw new Error('cannot change scope after integration');
+          answer(ctx, text, { scope: true });
+        });
+        return out('scope recorded for the next Lead, builder and reviewer. Run `jstack drive` for fresh approval before integration.');
+      }
+      answer(ctx, text);
       return out('answered; the next Lead reads it in the decision log. Run `jstack drive` to continue.');
     }
     case 'claim': {

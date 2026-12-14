@@ -34,6 +34,19 @@ why and what to do next. `jstack report` prints the owner report and the path of
 `node bin/jstack.mjs --help` is the command reference. Records: `~/jstack-records/` (`JSTACK_RECORDS`);
 worktrees: `~/jstack-worktrees/` (`JSTACK_WORKTREES`). `npm test` runs the seam tests with a fake pi and a fake Lead.
 
+## Clarify a requirement during a task
+
+When the owner changes or clarifies expected behavior, mark that part of the answer with `--scope`.
+
+```sh
+node bin/jstack.mjs answer app/export --scope "Keep the saved file if sending the notification fails."
+node bin/jstack.mjs drive app/export
+```
+
+Each scoped answer supplements the original brief. Future builder, Lead and reviewer prompts include the dated clarifications in order. A clarification recorded during a run reaches the next prompt. If the reviewer approved an older scope, integration waits for a fresh review even when the commit is unchanged. The usual review budget applies. A clarification cannot waive a check, edit a plan or change an integrated task.
+
+Use a plain `answer` for a reply to the Lead. Plain answers and notes stay out of the appended reviewer scope. The Lead can still quote them, and existing builder handoffs retain the decision log and notes. Keep secrets out of task records.
+
 ## Evidence and UI checks
 
 For a visible change, ask for UI verification in the build request. The [one-outcome walkthrough](docs/ui-check.md) shows how to exercise real controls on a reviewed commit and keep the regular checks fast.
