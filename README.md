@@ -38,6 +38,8 @@ worktrees: `~/jstack-worktrees/` (`JSTACK_WORKTREES`). `npm test` runs the seam 
 
 When the owner changes or clarifies expected behavior, mark that part of the answer with `--scope`.
 
+Use the same updated CLI for the whole task. Check that `node bin/jstack.mjs --help` lists `answer <task> [--scope]` before recording a clarification. Finish any older drive first. An older checkout can ignore the clarification and integrate a previously approved commit.
+
 ```sh
 node bin/jstack.mjs answer app/export --scope "Keep the saved file if sending the notification fails."
 node bin/jstack.mjs drive app/export
