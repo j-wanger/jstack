@@ -3,7 +3,7 @@
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { NAME, removeEmptyTwin, neverBuilt, readSuperseded, refuseSuperseded, acquireRowLock, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
+import { NAME, removeEmptyTwin, neverBuilt, readSuperseded, refuseSuperseded, acquireRowLock, acquireLock, lockHolder, releaseLock, event, findTask, rowDependencies, git, listRuns, now, pinProblems, readJsonl, readCurrentCheck, readJsonOrNull, recordsRoot, recordBudgetChange, recordCheckChange, sha256, taskPaths, worktreesRoot, writeJsonAtomic, SCHEMA } from '../lib/store.mjs';
 import { DEFAULT_BUILDER, DEFAULT_REVIEWER, parseModel } from '../lib/launch.mjs';
 import { cancel, describeNotStarted, recover, reviewNotStarted, startBuild, startReview, supervise, waitRun, worktreeState } from '../lib/runs.mjs';
 import { REUSE_VERSION, checksEnvHash, checksHash, landChecksPassed, passed, redSuite, runChecks } from '../lib/checks.mjs';
@@ -428,11 +428,19 @@ async function baseGate(ctx, { gate = false, fresh = false, repeat } = {}) {
   return why;
 }
 
+function requireGatePins(record) {
+  const problems = pinProblems(record);
+  if (problems.length) throw new Error(`gate: STOP — ${problems.join('; ')}`);
+}
+
 async function cmdGate(ctx) {
   refuseSuperseded(ctx);
   const s = deriveStatus(ctx);
   if (!['ready-to-build', 'base-gate'].includes(s.state)) throw new Error(`gate runs at the base before the first build; ${s.task} is ${s.state}`);
   const fresh = s.state === 'base-gate' || readJsonl(ctx.paths.events).some(e => e.kind === 'base-gate-cleared' && e.revision === ctx.record.baseRev);
+  // A re-gate may retire red evidence. Check its pins before running any
+  // commands and again before clearing, since the checks can change files.
+  if (s.state === 'base-gate') requireGatePins(ctx.record);
   const why = await baseGate(ctx, { gate: true, fresh });
   refuseSuperseded(ctx);
   if (why) { out(`gate: STOP — ${why}. ${baseGateNext(ctx.record, why)}`); process.exitCode = 1; return; }
@@ -442,6 +450,7 @@ async function cmdGate(ctx) {
     const suite = new Set(taskChecks(record).filter(x => x.role === 'suite').map(x => x.command));
     const cleared = readdirSync(paths.checks).filter(f => f.startsWith(`${record.baseRev}.`) && f.endsWith('.record.json') && !f.includes('.triage.'))
       .map(f => path.join(paths.checks, f)).filter(file => readCurrentCheck(paths, file)?.results.some(r => suite.has(r.command) && !passed(r)));
+    requireGatePins(record);
     event(paths, 'base-gate-cleared', { revision: record.baseRev, checkGeneration: green.checkGeneration, record: green.recordFile, cleared });
   }
   out(ctx.record.playbook
