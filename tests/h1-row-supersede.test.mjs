@@ -14,8 +14,10 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+import { acquireRowLock, rowDependencies } from '../lib/store.mjs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -310,38 +312,93 @@ test('4. a never-driven row task is superseded too; starts refused or failing fo
   assert.equal(x.statusOf('t1c').state, 'ready-to-build');
 });
 
-// Origin: H-1 historical replay, row-snapshot-race. Run the competing start
-// after the directory listing is captured but before its records are read.
+// Origin: H-1 replay. Exercise the underlying record reader independently
+// of the row admission guard, including records published by older clients.
 test('a stale row snapshot cannot skip a successor published by another start', T, () => {
   const x = rowFixture();
-  const { f } = x;
-  const hook = path.join(f.root, 'publish.cjs');
-  writeFileSync(hook, `
-    const fs = require('node:fs');
-    const project = require('node:path').join(process.env.JSTACK_RECORDS, 'proj');
-    const read = fs.readdirSync;
-    let published = false;
+  const before = process.env.JSTACK_RECORDS;
+  const read = fs.readdirSync;
+  try {
+    process.env.JSTACK_RECORDS = x.f.env.JSTACK_RECORDS;
     fs.readdirSync = (dir, ...args) => {
       const entries = read(dir, ...args);
-      if (dir === project && !published) {
-        published = true;
-        const winner = process.argv.slice(1);
-        winner[winner.indexOf('--id') + 1] = 'winner';
-        require('node:child_process').execFileSync(process.execPath, winner);
+      if (dir === path.dirname(x.dir('t1'))) {
+        const r = x.startRow('winner', 'A');
+        assert.equal(r.code, 0, r.all);
       }
       return entries;
     };
-    require('node:module').syncBuiltinESMExports();
-  `);
-  const loser = spawnSync(process.execPath, ['--require', hook, NANA, 'start', '--repo', f.repo, '--brief', f.brief,
-    '--id', 'loser', '--plan', x.plan, '--row', 'A', '--playbook', 'none', '--check', 'true', ...NO_DATA, ...NO_HARM],
-    { env: f.env, encoding: 'utf8', timeout: 30000 });
+    syncBuiltinESMExports();
+    assert.throws(() => rowDependencies({ project: 'proj', repo: x.f.repo, plan: x.plan,
+      row: 'A', dependencies: [], base: 'main' }), /proj\/winner/);
+  } finally {
+    fs.readdirSync = read;
+    syncBuiltinESMExports();
+    if (before === undefined) delete process.env.JSTACK_RECORDS;
+    else process.env.JSTACK_RECORDS = before;
+  }
   assert.equal(JSON.parse(x.read('t1', 'superseded.json')).by, 'proj/winner');
-  assert.ok(existsSync(path.join(x.dir('winner'), 'task.json')));
-  assert.equal(loser.status, 1, loser.stdout + loser.stderr);
-  assert.match(loser.stderr, /proj\/winner/);
-  nothingCreated(f, 'loser');
-  assert.ok(!existsSync(path.join(x.dir('winner'), 'superseded.json')));
+});
+
+// Origin: H-1 supplemental replay. Hold the first start after its final
+// lookup and before task.json publication. There is no twin to lock yet.
+test('two simultaneous first starts for the same row cannot both publish', T, async () => {
+  const x = rowFixture({ playbook: false });
+  const { f, plan } = x;
+  const bin = path.join(f.root, 'bin'), waiting = path.join(f.root, 'waiting'), go = path.join(f.root, 'go');
+  const alias = path.join(f.root, 'alias.md');
+  symlinkSync(plan, alias);
+  mkdirSync(bin);
+  const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(path.join(bin, 'git'), `#!/bin/sh
+if [ "$1" = worktree ] && [ "$2" = add ] && [ "$4" = jstack/first ]; then
+  touch '${waiting}'
+  while [ ! -e '${go}' ]; do sleep 0.05; done
+fi
+exec '${git}' "$@"
+`, { mode: 0o755 });
+  const bg = background({ env: { ...f.env, PATH: bin + ':' + f.env.PATH } }, 'start', '--repo', f.repo,
+    '--brief', path.join(f.root, 'brief-B.md'), '--id', 'first', '--plan', plan, '--row', 'B',
+    '--playbook', 'none', '--check', 'true', ...NO_DATA, ...NO_HARM);
+  let loser;
+  try {
+    await waitFile(waiting, bg);
+    loser = x.startRow('second', 'B', { planArgs: ['--plan', alias, '--row', 'B'] });
+  } finally { writeFileSync(go, ''); }
+  const first = await finish(bg);
+  assert.equal(first.code, 0, first.all);
+  assert.equal(loser.code, 1, loser.all);
+  assert.ok(loser.all.includes('proj/first') && loser.all.includes(String(bg.child.pid)), loser.all);
+  nothingCreated(f, 'second');
+  assert.equal(x.statusOf('first').state, 'ready-to-build');
+  assert.equal(x.statusOf('t1').state, 'ready-to-build');
+});
+
+test('different rows and plans can start independently and a foreign row lock is never reclaimed', T, () => {
+  const x = rowFixture({ playbook: false });
+  const before = process.env.JSTACK_RECORDS;
+  try {
+    process.env.JSTACK_RECORDS = x.f.env.JSTACK_RECORDS;
+    const release = acquireRowLock({ project: 'proj', repo: x.f.repo, planRealpath: x.plan, row: 'A', id: 'old' });
+    const dir = path.dirname(x.dir('t1'));
+    const file = path.join(dir, readdirSync(dir).find(f => f.startsWith('.row-')));
+    assert.equal(x.startRow('other-row', 'B').code, 0);
+    const plan = path.join(x.f.root, 'another.md');
+    writeFileSync(plan, PLAN);
+    assert.equal(x.startRow('other-plan', 'A', { planArgs: ['--plan', plan, '--row', 'A'] }).code, 0);
+    const stale = JSON.stringify({ task: 'proj/stale', pid: 99999999, token: 'foreign' });
+    writeFileSync(file, stale);
+    release();
+    const blocked = x.startRow('blocked', 'A');
+    assert.equal(blocked.code, 1, blocked.all);
+    assert.ok(blocked.all.includes(file) && blocked.all.includes('proj/stale'), blocked.all);
+    assert.equal(readFileSync(file, 'utf8'), stale);
+    nothingCreated(x.f, 'blocked');
+    assert.deepEqual(readdirSync(dir).filter(f => f.startsWith('.row-')), [path.basename(file)]);
+  } finally {
+    if (before === undefined) delete process.env.JSTACK_RECORDS;
+    else process.env.JSTACK_RECORDS = before;
+  }
 });
 
 test('5. torn or unexpected state crashes, naming it: an unparsable or schema-invalid superseded.json (start --row and status), a marker naming a task that does not exist, a twin branch that cannot be resolved; nothing is created', T, () => {
