@@ -671,7 +671,11 @@ async function cmdDrive(ctx, o) {
       }
       if (s.state === 'accepted' && fresh.record.landChecks?.length) {
         const existing = readCurrentCheck(fresh.paths, path.join(fresh.paths.checks, `${s.tip}.land.json`));
-        const c = landChecksPassed(fresh.record, existing, s.tip) ? existing : await runChecks(fresh, { land: true, via: 'drive', repeat: again });
+        const cached = landChecksPassed(fresh.record, existing, s.tip);
+        const c = cached ? existing : await runChecks(fresh, { land: true, via: 'drive', repeat: again });
+        // A scope answer may have arrived during the check. Recompute approval
+        // before reporting success or integrating. Reuse the pass on the same tip.
+        if (!cached && c.pass) continue;
         s.landChecks = c;
         out(`drive: land checks ${c.pass ? 'pass' : 'FAIL'} at ${c.revision.slice(0, 12)}`);
         if (!c.pass) {
