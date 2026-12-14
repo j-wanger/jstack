@@ -121,3 +121,17 @@ test('an empty quoted fragment followed by # is a word, and shell flags may foll
   ]) assert.deepEqual(outsideCheckFiles(record, [cmd]), cmd.startsWith('/bin/sh ') ? ['/bin/sh', judge] : [judge], cmd);
   assert.deepEqual(outsideCheckFiles(record, [`true # node "${judge}"`]), []);
 });
+
+test('a shell option terminator preserves the check path on discovery and re-pin', (t) => {
+  const { dir, file } = outside(t);
+  const judge = file('check file.mjs');
+  const paths = { events: file('events.jsonl', JSON.stringify({
+    kind: 'check-change', files: [{ path: judge, before: 'original', after: 'updated' }],
+  }) + '\n') };
+  for (const cmd of [`sh -c -- 'node "${judge}"'`, `bash -ec -- 'node "${judge}"'`]) {
+    const record = { worktree: join(dir, 'worktree'), playbook: 'feature', checks: [cmd],
+      pins: [{ path: judge, sha256: 'updated' }] };
+    assert.deepEqual(outsideCheckFiles(record), [judge], cmd);
+    assert.deepEqual(changedDoneChecks({ record, paths })?.commands, [cmd], cmd);
+  }
+});
